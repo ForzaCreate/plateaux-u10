@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildTeams, generateFixtures, buildSeries, scheduleRotations, restingTeams } from "../js/fixtures.js";
+
+function plateau(n, m, c) {
+  const teams = buildTeams([
+    { name: "Noisy-le-Grand", teams: n, color: "#00f" },
+    { name: "Neuilly", teams: m, color: "#f00" },
+    { name: "Champs", teams: c, color: "#fa0" },
+  ]);
+  const fx = generateFixtures(teams, { sameClub: false });
+  return { teams, fx, s: buildSeries(fx) };
+}
+
+function assertValidOnTwoPitches(serie, fx) {
+  const r = scheduleRotations(serie, fx, 2);
+  assert.deepEqual([...r.flat()].sort(), [...serie].sort());
+  for (const rot of r) {
+    const teams = rot.flatMap((id) => {
+      const f = fx.find((x) => x.id === id);
+      return [f.a, f.b];
+    });
+    assert.equal(new Set(teams).size, teams.length);
+    assert.ok(rot.length <= 2);
+  }
+  assert.equal(r[0][0], serie[0]);
+}
+
+test("1 terrain : une rencontre par rotation, ordre conservé", () => {
+  const { fx, s } = plateau(2, 2, 1);
+  const r = scheduleRotations(s.serie1, fx, 1);
+  assert.deepEqual(r.flat(), s.serie1);
+  assert.ok(r.every((x) => x.length === 1));
+});
+
+test("2 terrains, 2+2+1 : aucune équipe deux fois dans une rotation, tout est placé une fois", () => {
+  const { fx, s } = plateau(2, 2, 1);
+  assertValidOnTwoPitches(s.serie1, fx);
+  assertValidOnTwoPitches(s.serie2, fx);
+});
+
+test("2 terrains, 2+2+2 : aucune équipe deux fois dans une rotation, tout est placé une fois", () => {
+  const { fx, s } = plateau(2, 2, 2);
+  assertValidOnTwoPitches(s.serie1, fx);
+});
+
+test("2+2+1 sur 2 terrains : 4 rotations par série", () => {
+  const { fx, s } = plateau(2, 2, 1);
+  assert.equal(scheduleRotations(s.serie1, fx, 2).length, 4);
+  assert.equal(scheduleRotations(s.serie2, fx, 2).length, 4);
+});
+
+test("restingTeams : équipes absentes de la rotation, dans l'ordre des équipes", () => {
+  const { teams, fx, s } = plateau(2, 2, 1);
+  const r = scheduleRotations(s.serie1, fx, 2);
+  const names = (rot) => restingTeams(rot, fx, teams).map((t) => t.name);
+  assert.deepEqual(r[0], ["c0t1-c1t1", "c2t1-c0t2"]);
+  assert.deepEqual(names(r[0]), ["Neuilly 2"]);
+  assert.deepEqual(names(r.at(-1)), ["Noisy-le-Grand 1", "Neuilly 2", "Champs"]);
+});

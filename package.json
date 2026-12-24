@@ -1,0 +1,12 @@
+{
+  "name": "plateaux-rugby",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "test:rules": "node --test tests/rules/rules.test.js",
+    "test:browser": "node --test \"tests/browser/*.browser.mjs\"",
+    "version": "node tools/version.mjs"
+  }
+}

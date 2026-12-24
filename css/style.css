@@ -1,0 +1,1895 @@
+/* ============================================================
+   1. Repères (couleurs du RC Noisy-le-Grand)
+   ============================================================ */
+
+:root {
+  --navy: #0a1628;
+  --navy-2: #101f36;
+  --navy-3: #162b48;
+  --blue: #0072cf;
+  --gold: #afaa6d;
+  --gold-light: #d2ce9c;
+  --gold-dark: #67632f;
+  --sand: #f8f7f2;
+  --ink: #121f33;
+  --ink-soft: #4a566a;
+  --line: #c9cbc4;
+  --white: #fff;
+  --danger: #b3261e;
+
+  --display: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --body: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --touch: 56px;
+  --gutter: 16px;
+  --menu-width: 132px;
+  --radius: 6px;
+}
+
+/* ============================================================
+   2. Base
+   ============================================================ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--sand);
+  color: var(--ink);
+  font: 1rem/1.5 var(--body);
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  line-height: 1.05;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: 2.25rem;
+  font-weight: 800;
+}
+
+h2 {
+  font-size: 1.625rem;
+  font-weight: 800;
+}
+
+h3 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+main {
+  flex: 1;
+}
+
+main:focus {
+  outline: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.print-only {
+  display: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ============================================================
+   3. Composants
+   ============================================================ */
+
+.page {
+  width: 100%;
+  max-width: 800px;
+  margin-inline: auto;
+  padding: 24px var(--gutter);
+}
+
+.hint,
+.resting,
+.fixture-note {
+  color: var(--ink-soft);
+}
+
+.notice {
+  display: grid;
+  gap: 16px;
+}
+
+.info {
+  padding: 12px 16px;
+  border-left: 4px solid var(--gold);
+  background: var(--white);
+}
+
+.error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.error:empty {
+  display: none;
+}
+
+/* En-tête */
+
+.topbar {
+  position: relative;
+  background: var(--navy);
+  color: var(--white);
+  padding-top: env(safe-area-inset-top);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 800px;
+  min-height: 64px;
+  margin-inline: auto;
+  padding: 4px var(--gutter);
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand:focus-visible {
+  outline-color: var(--gold-light);
+  outline-offset: -3px;
+}
+
+.brand-mark {
+  font: 800 1.75rem/1 var(--display);
+  color: var(--gold-light);
+}
+
+.brand-mark img {
+  display: block;
+  height: 48px;
+  width: auto;
+}
+
+.brand-name {
+  font: 700 1.25rem/1.1 var(--display);
+  text-transform: uppercase;
+}
+
+.brand-name small {
+  display: block;
+  font: 400 0.8125rem/1.3 var(--body);
+  text-transform: none;
+  color: var(--gold-light);
+}
+
+/* Menu : prénom et mise en place */
+
+#menu {
+  position: absolute;
+  right: max(0px, calc((100% - 800px) / 2));
+  bottom: 0;
+  z-index: 3;
+}
+
+.menu summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: var(--menu-width);
+  height: 64px;
+  padding-inline: 12px var(--gutter);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+}
+
+.menu-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu summary::after {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: solid var(--gold-light);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+  translate: 0 -2px;
+}
+
+.menu summary:focus-visible {
+  outline-color: var(--gold-light);
+  outline-offset: -3px;
+}
+
+.menu-items {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: 240px;
+  background: var(--white);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+}
+
+.menu-items > * {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--touch);
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.menu-items > * + * {
+  border-top: 1px solid var(--line);
+}
+
+/* Connexion et saisies refusées */
+
+/* Dans l'en-tête, à gauche du menu : il apparaît sans décaler les boutons + et −,
+   et laisse passer les touches. */
+.offline {
+  position: absolute;
+  top: 0;
+  left: max(0px, calc((100% - 800px) / 2));
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  width: min(100% - var(--menu-width), 460px);
+  height: calc(64px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 12px 0 var(--gutter);
+  background: var(--gold-light);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+/* Un seul message visible à la fois, assez court pour ne jamais atteindre les boutons
+   + et − (à 190 px du haut) ; sur l'écran de saisie, il défile avec la page. */
+.toasts {
+  position: fixed;
+  inset: calc(8px + env(safe-area-inset-top)) 8px auto;
+  z-index: 4;
+  display: grid;
+  gap: 8px;
+  max-width: 560px;
+  margin-inline: auto;
+}
+
+body:has(.scoring) .toasts {
+  position: absolute;
+}
+
+.toast ~ .toast {
+  display: none;
+}
+
+.toast {
+  display: flex;
+  max-height: 170px;
+  overflow-y: auto;
+  align-items: safe center;
+  gap: 8px;
+  padding: 4px 4px 4px 16px;
+  border-radius: var(--radius);
+  background: var(--danger);
+  color: var(--white);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.toast[data-kind="info"] {
+  background: var(--gold-light);
+  color: var(--ink);
+}
+
+.toast p {
+  flex: 1;
+  padding-block: 8px;
+}
+
+.toast button {
+  min-height: var(--touch);
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.toast button:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
+}
+
+/* Onglets */
+
+.tabs {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 0 max(0px, calc((100% - 800px) / 2)) env(safe-area-inset-bottom);
+  background: var(--navy);
+}
+
+.tabs a {
+  display: grid;
+  place-items: center;
+  min-height: 60px;
+  border-top: 4px solid transparent;
+  color: var(--white);
+  font: 700 1.1875rem/1 var(--display);
+  text-decoration: none;
+}
+
+.tabs a[aria-current] {
+  border-color: var(--gold-light);
+  background: var(--navy-3);
+  color: var(--gold-light);
+}
+
+.tabs a:focus-visible {
+  outline-color: var(--gold-light);
+  outline-offset: -5px;
+}
+
+/* Boutons */
+
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 20px;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  font: 700 1.375rem/1.1 var(--display);
+  text-align: center;
+  text-decoration: none;
+}
+
+.button-primary {
+  background: var(--blue);
+  color: var(--white);
+}
+
+.button-primary:active {
+  background: #005ba6;
+}
+
+.button-quiet {
+  border-color: var(--ink);
+  background: transparent;
+  color: var(--ink);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Choix exclusif */
+
+.segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--white);
+}
+
+.segmented button {
+  min-height: var(--touch);
+  padding: 4px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--line);
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--white);
+}
+
+.segmented button:focus-visible {
+  outline-offset: -5px;
+}
+
+/* Champs */
+
+.field {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.field input {
+  width: 100%;
+  min-height: var(--touch);
+  padding: 8px 14px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--white);
+  font-size: 1.125rem;
+}
+
+.field input::placeholder {
+  color: var(--ink-soft);
+  font-weight: 400;
+  opacity: 1;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: var(--touch);
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Équipe : aplat de sa couleur, texte noir ou blanc */
+
+.team {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 34px;
+  padding: 2px 10px;
+  background: var(--team);
+  color: var(--on-team);
+  font: 700 1.1875rem/1.1 var(--display);
+}
+
+.team > span {
+  white-space: pre;
+}
+
+.team-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Confirmation */
+
+.dialog {
+  width: min(calc(100% - 32px), 440px);
+  max-height: calc(100dvh - 32px);
+  padding: 24px 20px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--sand);
+}
+
+.dialog::backdrop {
+  background: rgb(10 22 40 / 0.7);
+}
+
+.dialog form {
+  display: grid;
+  gap: 14px;
+}
+
+.lost-scores {
+  display: grid;
+  gap: 8px;
+  padding-left: 12px;
+  border-left: 4px solid var(--danger);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lost-scores span {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+/* ============================================================
+   4. Écran : accueil
+   ============================================================ */
+
+.hero {
+  border-top: 3px solid var(--gold);
+  background: var(--navy-2);
+  color: var(--white);
+}
+
+.hero .page {
+  display: grid;
+  gap: 12px;
+  padding-block: 48px 32px;
+}
+
+.hero h1 {
+  max-width: 8em;
+  font-size: clamp(3.25rem, 17vw, 5.5rem);
+  line-height: 0.88;
+}
+
+.hero .button {
+  margin-top: 20px;
+}
+
+.plateau-list {
+  margin-top: 8px;
+}
+
+.plateau-link {
+  display: block;
+  min-height: 72px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+
+.plateau-link strong {
+  display: block;
+  font: 700 1.375rem/1.15 var(--display);
+  overflow-wrap: anywhere;
+}
+
+.plateau-link span {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+h2 + .hint {
+  margin-top: 8px;
+}
+
+/* ============================================================
+   5. Écran : mise en place
+   ============================================================ */
+
+.setup {
+  display: grid;
+  gap: 32px;
+  padding-bottom: 0;
+}
+
+.clubs {
+  display: grid;
+  gap: 32px;
+}
+
+.block {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* La bande reprend la couleur du club, comme un maillot. */
+.club h2 {
+  padding: 8px 12px;
+  background: var(--team);
+  color: var(--on-team);
+}
+
+.palette {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.swatch {
+  position: relative;
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--team);
+}
+
+.swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 3px var(--sand), 0 0 0 6px var(--ink);
+}
+
+.swatch[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 10px;
+  height: 20px;
+  margin: auto;
+  translate: 0 -3px;
+  rotate: 45deg;
+  border: solid var(--on-team);
+  border-width: 0 4px 4px 0;
+}
+
+/* Couleur déjà prise par l'autre club : réduite à une pastille barrée. */
+.swatch:disabled {
+  border: 2px solid var(--line);
+  background:
+    linear-gradient(to top right, transparent calc(50% - 2px), var(--ink-soft) calc(50% - 2px) calc(50% + 2px), transparent calc(50% + 2px)),
+    radial-gradient(circle, var(--team) 12px, transparent 13px);
+  cursor: default;
+}
+
+/* Aperçu des rotations */
+
+.series-list {
+  display: grid;
+  gap: 28px;
+}
+
+.series h3 small {
+  font: 400 0.9375rem var(--body);
+  text-transform: none;
+  color: var(--ink-soft);
+}
+
+.rotations {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+  counter-reset: rotation;
+}
+
+.rotation {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 6px 8px;
+  counter-increment: rotation;
+}
+
+.rotation::before {
+  content: counter(rotation);
+  font: 800 2rem/1 var(--display);
+  color: var(--gold-dark);
+}
+
+.pitches {
+  display: grid;
+  gap: 8px;
+}
+
+.rotations[data-terrains="2"] .pitches {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.match-pitch {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.match-teams {
+  display: grid;
+  gap: 2px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.rotations[data-terrains="1"] .match-teams {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.match-half {
+  display: block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--gold-light);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.match-free {
+  display: grid;
+  place-items: center;
+  min-height: 70px;
+  border: 2px dashed var(--line);
+  border-radius: 4px;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.resting {
+  grid-column: 2;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* Ajustement à la main */
+
+.adjust {
+  border-block: 2px solid var(--ink);
+}
+
+.adjust summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 64px;
+  font: 700 1.375rem/1.1 var(--display);
+  cursor: pointer;
+  list-style: none;
+}
+
+.adjust summary::-webkit-details-marker {
+  display: none;
+}
+
+.adjust summary::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border: solid var(--ink);
+  border-width: 0 3px 3px 0;
+  rotate: 45deg;
+  translate: 0 -3px;
+}
+
+.adjust[open] summary::after {
+  rotate: 225deg;
+  translate: 0 3px;
+}
+
+.fixture {
+  display: grid;
+  gap: 8px;
+  padding-block: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.fixtures {
+  margin-top: 12px;
+}
+
+.fixture-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--touch) var(--touch);
+  align-items: center;
+  gap: 8px;
+}
+
+.fixture-teams {
+  display: grid;
+  gap: 2px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+/* Rencontre supprimée : la couleur des équipes se réduit à un filet, les noms sont barrés. */
+.fixture[data-mode="off"] .team {
+  border-left: 8px solid var(--team);
+  background: var(--white);
+  color: var(--ink);
+}
+
+.fixture[data-mode="off"] .team > span {
+  text-decoration: line-through 2px;
+}
+
+.fixture-note {
+  font-size: 0.875rem;
+}
+
+.arrow {
+  display: grid;
+  place-items: center;
+  height: var(--touch);
+  padding: 0;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--white);
+}
+
+.arrow svg {
+  width: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+
+.arrow:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.adjust .button {
+  margin-block: 4px 18px;
+}
+
+.team-list {
+  display: grid;
+  gap: 4px;
+}
+
+/* Bouton principal, toujours visible en bas */
+
+.actionbar {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  margin-inline: calc(var(--gutter) * -1);
+  padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
+  background: var(--sand);
+  border-top: 1px solid var(--line);
+}
+
+.setup > .button {
+  margin-bottom: 24px;
+}
+
+/* ============================================================
+   6. Écran : matchs
+   ============================================================ */
+
+.matches {
+  display: grid;
+  gap: 24px;
+}
+
+.plateau-title {
+  font-size: 1.625rem;
+  overflow-wrap: anywhere;
+}
+
+.match-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.match-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+  margin-bottom: 4px;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.rotations .match-link .match-teams {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.matches .pitches {
+  column-gap: 14px;
+}
+
+.match-link .team {
+  min-height: 38px;
+  padding-inline: 8px;
+  font-size: 1.125rem;
+}
+
+.match-link .team > span:nth-last-child(2) {
+  margin-right: 5px;
+}
+
+.team-score {
+  /* Le filet sépare le numéro de l'équipe de son score. */
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  flex: none;
+  min-width: 30px;
+  margin: 2px -8px 2px auto;
+  border-left: 1px solid;
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.state {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.state[data-state="live"] {
+  padding-inline: 8px;
+  border-radius: 4px;
+  background: var(--blue);
+  color: var(--white);
+}
+
+.state[data-state="done"]::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 10px;
+  margin-right: 7px;
+  border: solid;
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+
+/* La rotation en cours : le tableau d'affichage du terrain. */
+.rotation.is-current {
+  margin-inline: calc(var(--gutter) * -1);
+  padding: 16px var(--gutter);
+  background: var(--navy);
+  color: var(--white);
+}
+
+.is-current h4 {
+  align-self: center;
+  margin: 0;
+  font: 700 1.375rem/1 var(--display);
+  color: var(--gold-light);
+}
+
+.is-current::before,
+.is-current .resting,
+.is-current .match-head {
+  color: var(--gold-light);
+}
+
+.rotations .is-current .pitches {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.is-current .resting {
+  grid-column: 1 / -1;
+}
+
+.is-current .match-half {
+  color: var(--ink);
+}
+
+.is-current .match-head,
+.is-current .state,
+.is-current .resting {
+  font-size: 0.9375rem;
+}
+
+.is-current .team {
+  min-height: 52px;
+  padding-inline: 14px;
+  font-size: 1.5rem;
+}
+
+.is-current .team-score {
+  min-width: 68px;
+  margin-right: -14px;
+  font-size: 2.5rem;
+}
+
+.is-current .match-free {
+  min-height: 48px;
+  border-color: var(--ink-soft);
+  color: var(--gold-light);
+}
+
+/* ============================================================
+   7. Écran : saisie d'une mi-temps
+   ============================================================ */
+
+.scoring {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-block: 8px 0;
+}
+
+.scoring-head {
+  display: grid;
+  grid-template-columns: var(--touch) minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.scoring-head h1 {
+  font-size: 1.75rem;
+}
+
+.scoring-head .hint {
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+
+.scoring-head .state {
+  font-size: 1rem;
+}
+
+.back {
+  display: grid;
+  place-items: center;
+  height: var(--touch);
+  margin-left: calc(var(--gutter) * -1);
+  color: inherit;
+}
+
+.back svg {
+  width: 32px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+
+/* Un aplat par équipe, comme les deux moitiés d'un tableau d'affichage. */
+.counters {
+  display: grid;
+  margin-inline: calc(var(--gutter) * -1);
+}
+
+.counter {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 84px;
+  align-items: center;
+  padding: 12px var(--gutter) 16px;
+  background: var(--team);
+  color: var(--on-team);
+}
+
+.counter h2 {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.counter .team {
+  justify-content: center;
+  padding: 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+  text-transform: none;
+}
+
+.score {
+  font: 800 clamp(5.5rem, 17dvh, 8.5rem)/0.9 var(--display);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.step {
+  height: 84px;
+  padding: 0 0 6px;
+  border: 3px solid var(--on-team);
+  border-radius: 10px;
+  background: transparent;
+  font: 700 3.75rem/1 var(--display);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.step:last-child {
+  background: var(--on-team);
+  color: var(--team);
+}
+
+.step:active:not(:disabled) {
+  scale: 0.94;
+}
+
+.step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Juste après l'ouverture, les touches ne comptent pas encore : le bouton ne réagit pas. */
+[data-quiet="screen"] .step {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.step:focus-visible {
+  outline-color: var(--on-team);
+}
+
+.author {
+  text-align: center;
+}
+
+.scoring .actionbar {
+  margin-top: auto;
+}
+
+.button-row {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 10px;
+}
+
+.button-row .button {
+  padding-inline: 8px;
+}
+
+/* ============================================================
+   8. Écran : classements
+   ============================================================ */
+
+.standings,
+.standing {
+  display: grid;
+  gap: 32px;
+}
+
+.standing {
+  gap: 4px;
+}
+
+.standings > :first-child + .standing > .hint:first-child {
+  margin-top: -20px;
+}
+
+.standing table,
+.sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.standing td,
+.standing th {
+  padding: 0;
+  text-align: center;
+}
+
+.standing thead th {
+  padding-block: 8px 2px;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.standing abbr {
+  text-decoration: none;
+}
+
+.standing thead th:first-child {
+  width: 34px;
+}
+
+/* Le filet sépare la valeur qui classe de la colonne voisine, même avec une police plus large. */
+.standing thead th:last-child {
+  width: 74px;
+  text-align: right;
+}
+
+/* J, G, N, P : un chiffre. La différence prend la place gagnée, pour ne pas toucher les points. */
+.standing [data-scope="all"] thead th:nth-child(n + 2):nth-child(-n + 5) {
+  width: 7%;
+}
+
+.standing thead th:nth-child(8) {
+  width: 14%;
+}
+
+.standing tbody th {
+  padding-right: 6px;
+}
+
+.standing .key,
+.standing thead th:last-child {
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+
+.standing tbody {
+  border-bottom: 1px solid var(--line);
+}
+
+.standing tbody tr:first-child > * {
+  padding-top: 10px;
+}
+
+.standing .rank {
+  font: 800 2rem/1 var(--display);
+  color: var(--gold-dark);
+  text-align: left;
+  vertical-align: top;
+}
+
+.standing .team {
+  min-height: 38px;
+  border-radius: 4px;
+  font-size: 1.3125rem;
+}
+
+.standing .figures td {
+  padding-block: 6px 9px;
+  font: 700 1.3125rem/1.2 var(--display);
+}
+
+/* La valeur qui classe : points, ou moyenne. */
+.standing .key {
+  font: 800 2.125rem/1 var(--display);
+  text-align: right;
+  vertical-align: middle;
+}
+
+.rules {
+  display: grid;
+  gap: 10px;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.rules b {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.rules ul {
+  display: grid;
+  gap: 2px;
+  margin-top: -6px;
+  padding-left: 12px;
+  border-left: 4px solid var(--gold);
+}
+
+/* ============================================================
+   9. Écran : résultats
+   ============================================================ */
+
+.results {
+  display: grid;
+  gap: 20px;
+}
+
+.results-head .hint {
+  margin-top: 4px;
+}
+
+.save {
+  display: grid;
+  gap: 8px;
+}
+
+.save .hint {
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.save [role="status"]:empty {
+  display: none;
+}
+
+/* Une seule ligne, pour que les matchs restent visibles dès l'ouverture. */
+.save-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.save-buttons .button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: min-content;
+  padding: 4px 8px;
+  font-size: 1.1875rem;
+}
+
+/* Trois boutons : le plus court prend juste sa place. */
+.save-buttons #share-recap {
+  flex-grow: 0;
+  flex-basis: auto;
+}
+
+.sheets {
+  display: grid;
+  gap: 22px;
+}
+
+.sheet {
+  padding-top: 10px;
+  border-top: 2px solid var(--ink);
+}
+
+.sheet th,
+.sheet td {
+  padding: 0;
+  text-align: center;
+}
+
+.sheet thead th {
+  width: 64px;
+  padding-bottom: 6px;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  vertical-align: bottom;
+}
+
+.sheet thead th:first-child {
+  width: auto;
+  text-align: left;
+}
+
+.sheet-number {
+  font: 800 2rem/1 var(--display);
+  color: var(--gold-dark);
+}
+
+.sheet .team {
+  min-height: 46px;
+}
+
+.sheet tbody td {
+  height: 46px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  font: 700 1.625rem/1 var(--display);
+}
+
+.sheet tbody tr + tr > * {
+  border-top: 2px solid var(--sand);
+}
+
+/* Total sur fond sombre : le match est terminé, le résultat peut être recopié. */
+.sheet tbody .total {
+  font-size: 1.875rem;
+  font-weight: 800;
+}
+
+.sheet tbody .total[data-state="done"] {
+  background: var(--ink);
+  color: var(--white);
+}
+
+/* Score pas encore validé : il peut changer, il ne se recopie pas. */
+.sheet tbody td[data-state="live"] {
+  color: var(--blue);
+}
+
+.sheet tbody td[data-state="todo"] {
+  color: var(--ink-soft);
+}
+
+.sheet tbody .unplayed {
+  background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--line) 5px 6px);
+}
+
+.sheet tfoot td {
+  padding-top: 4px;
+}
+
+.pending {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pending[data-state="live"] {
+  color: var(--blue);
+}
+
+.sheet-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.sheet-notes .match-half {
+  margin-top: 0;
+  color: var(--ink);
+}
+
+/* ============================================================
+   10. Écran : partage
+   ============================================================ */
+
+.share,
+.share-qr,
+.share-link {
+  display: grid;
+  gap: 16px;
+}
+
+.share-link {
+  gap: 8px;
+}
+
+.share-buttons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+}
+
+.share-buttons .button {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+.share-url {
+  padding: 12px 14px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--white);
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.share-link [role="status"]:empty {
+  display: none;
+}
+
+.plateau-name {
+  font: 700 1.25rem/1.2 var(--display);
+  overflow-wrap: anywhere;
+}
+
+.qr {
+  height: 300px;
+  background: var(--white);
+}
+
+.qr svg {
+  display: block;
+  height: 100%;
+  aspect-ratio: 1;
+  margin-inline: auto;
+  shape-rendering: crispEdges;
+}
+
+.qr-loading {
+  display: grid;
+  place-items: center;
+  color: var(--ink-soft);
+}
+
+/* Plein écran, sur fond blanc : le téléphone éclaire au maximum. */
+.dialog-full {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 0;
+  background: var(--white);
+}
+
+.qr-full {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 12px;
+  height: 100%;
+  text-align: center;
+}
+
+.qr-full .qr {
+  align-self: center;
+  width: 100%;
+  height: auto;
+}
+
+.qr-full .qr svg {
+  width: min(100%, 100vh - 190px);
+  width: min(100%, 100dvh - 190px);
+  height: auto;
+}
+
+/* Téléphone couché : le QR code prend toute la hauteur, le reste passe à droite. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .qr-full {
+    grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 24px;
+  }
+
+  .qr-full .qr {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+
+  .qr-full .qr svg {
+    width: calc(100vh - 32px);
+    width: calc(100dvh - 32px);
+  }
+
+  .qr-full .button {
+    align-self: end;
+  }
+}
+
+/* ============================================================
+   11. Tablette
+   ============================================================ */
+
+@media (min-width: 700px) {
+  :root {
+    --gutter: 24px;
+  }
+
+  .button {
+    width: auto;
+    justify-self: start;
+    min-width: 280px;
+  }
+
+  .actionbar .button,
+  .dialog .button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .clubs {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .club:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .series-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rotation.is-current {
+    margin-inline: -12px;
+    padding-inline: 12px;
+  }
+
+  .matches .series-list {
+    column-gap: 40px;
+  }
+
+  .sheet thead th {
+    width: 110px;
+  }
+
+  .share-link,
+  .share-qr {
+    max-width: 480px;
+  }
+}
+
+/* ============================================================
+   12. Impression : « Enregistrer en PDF », écran Résultats
+   ============================================================ */
+
+@page {
+  size: A4 portrait;
+  margin: 11mm;
+}
+
+@media print {
+  :root {
+    --sand: #fff;
+    --ink: #000;
+    --ink-soft: #000;
+    --gold-dark: #000;
+    --gold: #999;
+    --line: #999;
+  }
+
+  /* En points : la feuille ne dépend pas de la taille de texte du téléphone. */
+  html {
+    font-size: 9pt;
+  }
+
+  /* Hors d'une boîte flexible, les navigateurs coupent les pages plus sûrement. */
+  body,
+  .results {
+    display: block;
+    min-height: 0;
+  }
+
+  .topbar,
+  .toasts,
+  .tabs,
+  .dialog,
+  .save,
+  .actionbar,
+  .results-head .plateau-name {
+    display: none;
+  }
+
+  .page {
+    max-width: none;
+    padding: 0;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  .print-only h1 {
+    font-size: 2rem;
+    text-transform: none;
+    overflow-wrap: anywhere;
+  }
+
+  .results-head {
+    margin-top: 4mm;
+    break-inside: avoid;
+    break-after: avoid;
+  }
+
+  .print-only > h2 {
+    margin-top: 4mm;
+  }
+
+  .print-only > h2,
+  .results-head h1 {
+    font-size: 1.625rem;
+  }
+
+  .standing h2 {
+    font-size: 1.375rem;
+    text-transform: none;
+  }
+
+  .standing h2 + .hint {
+    margin-top: 0;
+  }
+
+  /* Équipe : nom en noir, sa couleur dans une pastille. */
+  .team {
+    position: relative;
+    display: block;
+    min-height: 0;
+    padding: 0 0 0 5.5mm;
+    background: none;
+    color: #000;
+    text-align: left;
+  }
+
+  .team::before {
+    content: "";
+    position: absolute;
+    top: 0.6mm;
+    left: 0;
+    width: 3.5mm;
+    height: 3.5mm;
+    border: 0.2mm solid #000;
+    border-radius: 0.8mm;
+    background: var(--team);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .team .team-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .print-standings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3mm 8mm;
+    margin-top: 1mm;
+  }
+
+  .standing {
+    align-content: start;
+  }
+
+  .standing tbody,
+  .rules {
+    break-inside: avoid;
+  }
+
+  .standing .team {
+    min-height: 0;
+    font-size: 1.25rem;
+  }
+
+  .standing tbody tr:first-child > * {
+    padding-top: 1.2mm;
+  }
+
+  .standing .figures td {
+    padding-block: 0.4mm 1mm;
+    font-size: 1.1875rem;
+  }
+
+  .standing .rank {
+    font-size: 1.5rem;
+  }
+
+  .standing .key {
+    font-size: 1.75rem;
+  }
+
+  .rules {
+    align-content: start;
+    gap: 1.5mm;
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+
+  .standing + .standing + .rules {
+    grid-column: 1 / -1;
+  }
+
+  .rules ul {
+    display: block;
+    margin-top: 0;
+    columns: 2;
+  }
+
+  /* Deux matchs par ligne de texte : une ligne n'est jamais coupée entre deux pages. */
+  .sheets {
+    display: block;
+    margin-top: 2mm;
+    orphans: 1;
+    widows: 1;
+  }
+
+  .sheet {
+    display: inline-block;
+    width: calc(50% - 5mm);
+    margin-bottom: 3mm;
+    padding-top: 1mm;
+    border-width: 0.4mm;
+    vertical-align: top;
+    break-inside: avoid;
+  }
+
+  .sheet:nth-child(odd) {
+    margin-right: 8mm;
+  }
+
+  .sheet thead th {
+    width: 15mm;
+    padding-bottom: 0.6mm;
+  }
+
+  .sheet-number {
+    font-size: 1.375rem;
+  }
+
+  .sheet .team {
+    min-height: 0;
+  }
+
+  .sheet tbody td,
+  .sheet tbody .total,
+  .sheet tbody .total[data-state="done"] {
+    height: 6mm;
+    background: none;
+    color: #000;
+    font-size: 1.3125rem;
+  }
+
+  .sheet tbody tr + tr > * {
+    border-top: 1px solid var(--line);
+  }
+
+  .sheet tbody .unplayed {
+    background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--line) 5px 6px);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .sheet tbody td[data-state="live"],
+  .pending[data-state="live"] {
+    color: #000;
+  }
+
+  .sheet tfoot td {
+    padding-top: 0.4mm;
+  }
+
+  /* Le tiret suffit. */
+  .pending[data-state="todo"] {
+    display: none;
+  }
+
+  .sheet-notes {
+    margin-top: 0.6mm;
+    font-size: 0.875rem;
+  }
+
+  .sheet-notes .match-half {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+  }
+}

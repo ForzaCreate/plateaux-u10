@@ -1,0 +1,354 @@
+// Écran : mise en place d'un plateau.
+
+import { app, isOwner, show } from "../app.js";
+import { NOISY_COLORS, PALETTE, buildTeams, generateFixtures } from "../fixtures.js";
+import { applyConfig, newPlateau, validateClubs } from "../state.js";
+import { createPlateau, randomId, saveConfig, userMessage } from "../store.js";
+import {
+  buildProgram,
+  canMove,
+  carryAdjustments,
+  duplicateIndex,
+  escapeHtml as esc,
+  fixtureChoice,
+  lostHalves,
+  moveFixture,
+  rememberNames,
+  sameFixtures,
+  setFixtureChoice,
+} from "../ui-helpers.js";
+import { halfNote, renderProgram, teamBar, teamStyle, teamsOf } from "./common.js";
+
+const KNOWN_NAMES = "noms-clubs";
+const NAME_MAX = 30;
+const COLOR_NAMES = ["Rouge", "Orange", "Jaune", "Violet", "Rose", "Turquoise", "Bordeaux", "Marron", "Noir", "Gris"];
+const CHOICES = [["full", "Complet"], ["half", `Une <span class="nowrap">mi-temps</span>`], ["off", "Supprimée"]];
+
+const screen = document.querySelector("#screen");
+const dialog = document.querySelector("#dialog");
+
+// --- Brouillon : { clubs, terrains, sameClub, fixtures, adjusting, notice } ---
+
+const LOST_ADJUSTMENTS = "Vos ajustements sur les rencontres retirées sont perdus. Vérifiez l’ordre des rencontres.";
+
+export function newDraft() {
+  const draft = {
+    clubs: [
+      { name: "Noisy-le-Grand", teams: 2, color: NOISY_COLORS.t1 },
+      { name: "", teams: 1, color: PALETTE[0] },
+      { name: "", teams: 1, color: PALETTE[2] },
+    ],
+    terrains: 2,
+    sameClub: false,
+    adjusting: false,
+  };
+  return { ...draft, fixtures: proposedFixtures(draft) };
+}
+
+export const draftFrom = ({ config }) => ({ ...structuredClone(config), adjusting: false });
+
+const draftTeams = (draft) => buildTeams(validateClubs(draft.clubs).clubs);
+const proposedFixtures = (draft) => generateFixtures(draftTeams(draft), { sameClub: draft.sameClub });
+const isAdjusted = (draft) => !sameFixtures(draft.fixtures, proposedFixtures(draft));
+
+const draftConfig = ({ clubs, terrains, sameClub, fixtures }) => ({
+  clubs: validateClubs(clubs).clubs,
+  terrains,
+  sameClub,
+  fixtures,
+});
+
+function setupError(draft) {
+  const { ok, error } = validateClubs(draft.clubs);
+  if (!ok) return error;
+  if (draft.fixtures.every((f) => f.mode === "off")) return "Gardez au moins une rencontre";
+  return "";
+}
+
+// --- Affichage ---
+
+export function renderSetup(plateau) {
+  if (!app.draft) return renderSetupReadOnly(plateau);
+  const { draft } = app;
+  return `
+    <form class="page setup" id="setup" novalidate>
+      <h1>${plateau ? "Modifier la mise en place" : "Nouveau plateau"}</h1>
+      <div class="clubs">${draft.clubs.map(renderClub).join("")}</div>
+      <datalist id="noms-connus">${knownNames().map((name) => `<option value="${esc(name)}"></option>`).join("")}</datalist>
+
+      <section class="block">
+        <h2>Terrains</h2>
+        ${segmented({
+          id: "terrains",
+          label: "Nombre de terrains",
+          action: "setTerrains",
+          value: draft.terrains,
+          options: [[1, "1 terrain"], [2, "2 terrains"]],
+        })}
+        <label class="check">
+          <input type="checkbox" id="same-club" data-action="toggleSameClub" ${draft.sameClub ? "checked" : ""} />
+          <span>Faire se rencontrer les équipes d’un même club</span>
+        </label>
+      </section>
+
+      <section class="block" id="preview">${renderPreview(draft)}</section>
+      <section class="block" id="adjust">${renderAdjust(draft)}</section>
+
+      <div class="actionbar">
+        ${draft.notice ? `<p class="hint" role="status">${draft.notice}</p>` : ""}
+        <p class="error" id="setup-error" role="alert">${setupError(draft)}</p>
+        <button type="submit" class="button button-primary">
+          ${plateau ? "Enregistrer la mise en place" : "Lancer le plateau"}
+        </button>
+      </div>
+    </form>`;
+}
+
+function renderClub(club, index) {
+  const { draft } = app;
+  const team = draftTeams(draft).find((t) => t.club === index);
+  const title = index === 0 ? "Noisy-le-Grand" : `Club ${index + 1}`;
+  const data = `data-club="${index}"`;
+  const duplicate = duplicateIndex(validateClubs(draft.clubs).clubs) === index;
+  const nameField = `
+    <label class="field">
+      <span>Nom du club</span>
+      <input type="text" id="name-${index}" ${data} value="${esc(club.name)}" placeholder="Club ${index + 1}"
+        maxlength="${NAME_MAX}" list="noms-connus" autocomplete="off" autocapitalize="words" enterkeyhint="done"
+        aria-invalid="${duplicate}" aria-describedby="setup-error" />
+    </label>`;
+  return `
+    <section class="block club" id="club-${index}" style="${teamStyle(team.color)}">
+      <h2>${title}</h2>
+      ${index === 0 ? "" : nameField}
+      ${segmented({
+        id: `teams-${index}`,
+        label: `Nombre d’équipes, ${title}`,
+        action: "setTeams",
+        value: club.teams,
+        options: [[1, "1 équipe"], [2, "2 équipes"]],
+        data,
+      })}
+      ${index === 0 ? "" : renderPalette(club, index)}
+    </section>`;
+}
+
+function renderPalette(club, index) {
+  const taken = app.draft.clubs.filter((_, other) => other !== 0 && other !== index).map((other) => other.color);
+  const swatches = PALETTE.map((color, rank) => {
+    const isTaken = taken.includes(color);
+    return `<button type="button" class="swatch" id="color-${index}-${rank}" style="${teamStyle(color)}"
+      data-action="setColor" data-club="${index}" data-value="${color}" aria-pressed="${club.color === color}"
+      aria-label="${COLOR_NAMES[rank]}${isTaken ? ", déjà prise par l’autre club" : ""}" ${isTaken ? "disabled" : ""}></button>`;
+  });
+  return `<div class="palette" role="group" aria-label="Couleur du club ${index + 1}">${swatches.join("")}</div>`;
+}
+
+function renderPreview({ terrains, fixtures, clubs }) {
+  const plan = { terrains, fixtures, teams: buildTeams(validateClubs(clubs).clubs) };
+  return `
+    <h2>Ordre des rencontres</h2>
+    ${renderProgram(buildProgram(plan), plan, (fixture, pitch) => renderPreviewMatch(fixture, pitch, plan))}`;
+}
+
+function renderPreviewMatch(fixture, pitch, { terrains, teams }) {
+  const [a, b] = teamsOf(fixture, teams);
+  return `
+    <div class="match">
+      ${terrains === 2 ? `<span class="match-pitch">Terrain ${pitch + 1}</span>` : ""}
+      <div class="match-teams">${teamBar(a)}${teamBar(b)}</div>
+      ${halfNote(fixture)}
+    </div>`;
+}
+
+function renderAdjust(draft) {
+  const teams = draftTeams(draft);
+  return `
+    <details class="adjust" ${draft.adjusting ? "open" : ""}>
+      <summary id="adjust-summary">Ajuster les rencontres</summary>
+      <p class="hint">Changez la place ou la durée d’une rencontre. L’aperçu au-dessus se met à jour.</p>
+      ${draft.terrains === 2 ? `<p class="hint">Sur 2 terrains, l’appli rapproche les rencontres qui peuvent se jouer en même temps : une flèche peut donc ne rien changer à l’aperçu.</p>` : ""}
+      <ol class="fixtures">${draft.fixtures.map((fixture) => renderFixture(fixture, draft, teams)).join("")}</ol>
+      ${
+        isAdjusted(draft)
+          ? `<button type="button" class="button button-quiet" id="reset" data-action="resetFixtures">Revenir à l’ordre proposé</button>`
+          : ""
+      }
+    </details>`;
+}
+
+const MODE_NOTES = { half1: "Première série seulement", half2: "Deuxième série seulement", off: "Supprimée, ne sera pas jouée" };
+
+function renderFixture(fixture, draft, teams) {
+  const [a, b] = teamsOf(fixture, teams);
+  const label = `${a.name} – ${b.name}`;
+  const data = `data-fixture="${esc(fixture.id)}"`;
+  const arrow = (direction, verb, path) => `
+    <button type="button" class="arrow" id="${verb}-${esc(fixture.id)}" data-action="moveFixture" data-value="${direction}" ${data}
+      aria-label="${verb === "up" ? "Monter" : "Descendre"} ${esc(label)}" ${canMove(draft.fixtures, fixture.id, direction) ? "" : "disabled"}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" /></svg>
+    </button>`;
+  return `
+    <li class="fixture" data-mode="${esc(fixtureChoice(fixture))}">
+      <div class="fixture-head">
+        <div class="fixture-teams">${teamBar(a)}${teamBar(b)}</div>
+        ${arrow(-1, "up", "M5 15l7-7 7 7")}${arrow(1, "down", "M5 9l7 7 7-7")}
+      </div>
+      ${segmented({ id: `mode-${fixture.id}`, label: `Durée, ${label}`, action: "setMode", value: fixtureChoice(fixture), options: CHOICES, data })}
+      ${MODE_NOTES[fixture.mode] ? `<p class="fixture-note">${MODE_NOTES[fixture.mode]}</p>` : ""}
+    </li>`;
+}
+
+function renderSetupReadOnly({ config }) {
+  const teams = buildTeams(config.clubs);
+  return `
+    <div class="page setup">
+      <h1>Mise en place</h1>
+      <p class="info">Seul l’éducateur qui a créé ce plateau peut modifier la mise en place, depuis le téléphone utilisé pour le créer.</p>
+      <section class="block">
+        <h2>Équipes</h2>
+        <div class="team-list">${teams.map((team) => teamBar(team)).join("")}</div>
+        <p>${config.terrains === 2 ? "2 terrains" : "1 terrain"}${config.sameClub ? ", les équipes d’un même club se rencontrent" : ""}</p>
+      </section>
+      <section class="block">${renderPreview(config)}</section>
+      <a class="button button-quiet" href="#/p/${esc(app.route.id)}/matchs">Voir les matchs</a>
+    </div>`;
+}
+
+// Choix exclusif entre quelques boutons. options : [[valeur, libellé], …]
+function segmented({ id, label, action, value, options, data = "" }) {
+  const buttons = options.map(
+    ([option, text]) =>
+      `<button type="button" id="${esc(id)}-${option}" data-action="${action}" data-value="${option}" ${data}
+        aria-pressed="${option === value}">${text}</button>`,
+  );
+  return `<div class="segmented" role="group" aria-label="${esc(label)}">${buttons.join("")}</div>`;
+}
+
+// --- Modifications du brouillon ---
+
+// teamsChanged : les rencontres possibles changent ; les ajustements à la main sont gardés.
+function updateDraft(changes, { teamsChanged = false } = {}) {
+  const { draft } = app;
+  const before = teamsChanged && proposedFixtures(draft);
+  Object.assign(draft, { notice: "" }, changes);
+  if (teamsChanged) {
+    const { fixtures, lost } = carryAdjustments(draft.fixtures, before, proposedFixtures(draft));
+    Object.assign(draft, { fixtures, notice: lost ? LOST_ADJUSTMENTS : "" });
+  }
+  redrawSetup();
+}
+
+const updateClub = (index, changes, options) =>
+  updateDraft({ clubs: app.draft.clubs.map((club, i) => (i === index ? { ...club, ...changes } : club)) }, options);
+
+// Redessine en gardant le focus et le contrôle touché au même endroit de l'écran.
+function redrawSetup() {
+  const { id } = document.activeElement;
+  const top = document.activeElement.getBoundingClientRect().top;
+  show();
+  const control = id && document.getElementById(id);
+  if (!control) return;
+  control.focus({ preventScroll: true });
+  window.scrollBy({ top: control.getBoundingClientRect().top - top, behavior: "instant" });
+}
+
+// Pendant la frappe, le champ de saisie n'est pas redessiné : le clavier resterait instable.
+export function onNameInput(input) {
+  const { draft } = app;
+  draft.clubs[Number(input.dataset.club)].name = input.value;
+  screen.querySelector("#preview").innerHTML = renderPreview(draft);
+  screen.querySelector("#adjust").innerHTML = renderAdjust(draft);
+  screen.querySelector("#setup-error").textContent = setupError(draft);
+  const duplicate = duplicateIndex(validateClubs(draft.clubs).clubs);
+  for (const field of screen.querySelectorAll("#setup input[type=text]")) {
+    field.setAttribute("aria-invalid", Number(field.dataset.club) === duplicate);
+  }
+}
+
+export const SETUP_ACTIONS = {
+  setTeams: ({ club, value }) => {
+    if (app.draft.clubs[club].teams !== Number(value)) {
+      updateClub(Number(club), { teams: Number(value) }, { teamsChanged: true });
+    }
+  },
+  setColor: ({ club, value }) => updateClub(Number(club), { color: value }),
+  setTerrains: ({ value }) => updateDraft({ terrains: Number(value) }),
+  toggleSameClub: () => updateDraft({ sameClub: !app.draft.sameClub }, { teamsChanged: true }),
+  setMode: ({ fixture, value }) => updateDraft({ fixtures: setFixtureChoice(app.draft.fixtures, fixture, value) }),
+  moveFixture: ({ fixture, value }) =>
+    updateDraft({ fixtures: moveFixture(app.draft.fixtures, fixture, Number(value)) }),
+  resetFixtures: () => updateDraft({ fixtures: proposedFixtures(app.draft) }),
+};
+
+// --- Enregistrement ---
+
+const knownNames = () => JSON.parse(localStorage.getItem(KNOWN_NAMES)) ?? [];
+
+function saveNames(clubs) {
+  const names = clubs.slice(1).map((club) => club.name);
+  localStorage.setItem(KNOWN_NAMES, JSON.stringify(rememberNames(knownNames(), names)));
+}
+
+export async function submitSetup(form) {
+  const { draft, plateau, route } = app;
+  if (setupError(draft)) {
+    const field = form.querySelector("[aria-invalid=true]");
+    field?.scrollIntoView({ block: "center" });
+    field?.focus({ preventScroll: true });
+    return;
+  }
+  const config = draftConfig(draft);
+  if (plateau && Object.keys(plateau.scores).length > 0 && !(await confirmChange(plateau, config))) return;
+
+  const button = form.querySelector("[type=submit]");
+  button.disabled = true;
+  try {
+    const id = plateau ? plateau.id : randomId();
+    if (plateau) await saveConfig(id, config);
+    else await createPlateau(newPlateau(config, app.uid, id, Date.now()));
+    saveNames(config.clubs);
+    // « replace » : le bouton Retour ramène à l'accueil, pas au formulaire déjà envoyé.
+    if (app.route === route) location.replace(`#/p/${id}/matchs`);
+  } catch (error) {
+    console.error(error);
+    form.querySelector("#setup-error").textContent = userMessage(
+      error,
+      "L’enregistrement n’a pas fonctionné. Réessayez dans un instant.",
+    );
+    button.disabled = false;
+  }
+}
+
+function confirmChange(plateau, config) {
+  const teams = buildTeams(plateau.config.clubs);
+  const teamName = (id) => esc(teams.find((team) => team.id === id)?.name ?? id);
+  const lost = lostHalves(plateau, applyConfig(plateau, config)).map(({ fixtureId, half, a, b }) => {
+    const [home, away] = fixtureId.split("-").map(teamName);
+    return `<li>${home} – ${away} <span>${half === "h1" ? "1re" : "2e"} mi-temps, score ${esc(a)} – ${esc(b)}</span></li>`;
+  });
+  return confirmDialog({
+    title: "Modifier la mise en place ?",
+    body:
+      lost.length > 0
+        ? `<p>Avec vos changements, ces scores seront effacés :</p><ul class="lost-scores">${lost.join("")}</ul>`
+        : `<p>Les scores déjà saisis sont conservés. Ceux d’une rencontre « Supprimée » reviennent si vous la rétablissez.</p>`,
+    confirm: lost.length > 0 ? "Modifier et effacer ces scores" : "Modifier la mise en place",
+  });
+}
+
+// Affiche une confirmation ; résolue à true si l'utilisateur confirme.
+function confirmDialog({ title, body, confirm }) {
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2 id="dialog-title">${title}</h2>
+      ${body}
+      <button class="button button-primary" value="confirm">${confirm}</button>
+      <button class="button button-quiet" value="cancel" autofocus>Annuler</button>
+    </form>`;
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+  });
+}

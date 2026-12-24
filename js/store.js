@@ -1,0 +1,530 @@
+// Enregistrement et synchronisation des plateaux.
+//
+// Deux modes, même interface :
+// - local (firebase-config.js vaut null) : tout reste dans localStorage ;
+// - Firebase : localStorage garde un miroir de chaque plateau et une file des
+//   saisies pas encore confirmées par le serveur. Toute saisie passe par la file :
+//   elle s'affiche aussitôt (miroir + file) et n'en sort qu'une fois enregistrée.
+//   Elle survit donc à une coupure comme à un rechargement.
+
+import firebaseConfig from "./firebase-config.js";
+import {
+  applyConfig,
+  applyPending,
+  applyToHalf,
+  explainRefusal,
+  isOrphan,
+  isValidOp,
+  isValidPlateau,
+  locateOp,
+  normalizePlateau,
+} from "./state.js";
+import { plateauName } from "./ui-helpers.js";
+
+const SDK = "https://www.gstatic.com/firebasejs/10.14.1";
+const MIRROR = "plateau:";
+const PENDING = "saisie:";
+const TIMEOUT = 10_000;
+const KNOWN_TIMEOUT = 2_000; // appareil déjà connu : son miroir est prêt, inutile de le faire attendre
+const RETRY_DELAY = 5_000;
+const MAX_ATTEMPTS = 5;
+const ATTEMPT_DELAY = 500;
+const MAX_FAILURES = 3;
+
+const INVALID = "Saisie incomplète : rechargez la page, puis recommencez.";
+const UNSENDABLE = "L’envoi a échoué plusieurs fois.";
+const REFUSED = "Le serveur a refusé cette saisie.";
+const NOT_FOUND = "Plateau introuvable.";
+const OWNER_ONLY = "Seul le créateur du plateau peut modifier la mise en place.";
+const READ_ONLY = "Ce plateau, créé avant l’activation du partage, ne se modifie plus.";
+const OFFLINE = "Pas de connexion : réessayez dès que le réseau revient.";
+
+const watchers = new Map(); // id du plateau -> { callbacks: Set, detach }
+const rejectionListeners = new Set();
+const connectionListeners = new Set();
+const reloadListeners = new Set();
+const waiting = new Map(); // clé de saisie -> { resolve, reject }
+const unsaved = new Map(); // id du plateau -> dernière valeur du serveur, quand localStorage est plein
+const failures = new Map(); // clé de saisie -> nombre d'échecs qui ne viennent pas du réseau
+
+let uid = null;
+let remote = null; // fonctions de firebase-database et « db », une fois connecté
+let connected = false;
+let sending = false;
+let retryTimer = null;
+let networkReturned = false; // le navigateur a retrouvé le réseau depuis le début du dernier essai
+let retryNow = () => {};
+let lastTime = 0;
+
+// --- Erreurs ---
+
+// Erreur dont le message, en français, est fait pour être montré à l'utilisateur.
+export class StoreError extends Error {}
+
+// Les autres erreurs (navigateur, SDK Firebase) sont en anglais : fallback les remplace.
+export const userMessage = (error, fallback) => (error instanceof StoreError ? error.message : fallback);
+
+// --- Outils ---
+
+const readJson = (key) => JSON.parse(localStorage.getItem(key));
+
+// Une erreur dans l'affichage ne doit arrêter ni l'enregistrement, ni l'envoi des saisies.
+function callAll(callbacks, getValue) {
+  for (const cb of [...callbacks]) {
+    try {
+      cb(getValue());
+    } catch (error) {
+      console.error("Erreur pendant l'affichage.", error);
+    }
+  }
+}
+
+const writeJson = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+// Firebase refuse les champs « undefined ».
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function withTimeout(promise, ms = TIMEOUT) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new StoreError(OFFLINE)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// Identifiant de 20 caractères, impossible à deviner (plateau, appareil, saisie).
+export function randomId() {
+  const alphabet = "abcdefghijkmnpqrstuvwxyz23456789"; // 32 caractères
+  return [...crypto.getRandomValues(new Uint8Array(20))].map((byte) => alphabet[byte % 32]).join("");
+}
+
+// Heure qui identifie la saisie (voir applyToHalf) : strictement croissante, avec une
+// fraction de milliseconde au hasard pour distinguer deux téléphones au même prénom.
+function nextTime() {
+  lastTime = Math.max(Date.now(), Math.floor(lastTime) + 1) + Math.random();
+  return lastTime;
+}
+
+function storedId(key) {
+  const id = localStorage.getItem(key) ?? randomId();
+  localStorage.setItem(key, id);
+  return id;
+}
+
+// --- Miroir, file d'attente et affichage ---
+
+// Dernière valeur connue, telle quelle ; {} si elle n'est même pas du JSON.
+function rawMirror(id) {
+  if (unsaved.has(id)) return unsaved.get(id);
+  try {
+    return readJson(MIRROR + id);
+  } catch {
+    return {};
+  }
+}
+
+// Seule entrée des plateaux dans l'appli : un plateau illisible n'arrive jamais jusqu'aux écrans.
+function readable(id, raw) {
+  const plateau = normalizePlateau(raw);
+  return isValidPlateau(plateau) && plateau.id === id ? plateau : null;
+}
+
+const readMirror = (id) => readable(id, rawMirror(id));
+
+// Vrai si le plateau existe mais que son contenu n'est pas celui d'un plateau.
+export const isUnreadable = (id) => Boolean(rawMirror(id)) && !readMirror(id);
+
+const keysOf = (prefix) => Object.keys(localStorage).filter((key) => key.startsWith(prefix));
+
+// File des saisies, de la plus ancienne à la plus récente. Une clé par saisie :
+// deux onglets peuvent ajouter et retirer sans s'écraser.
+const readQueue = () =>
+  keysOf(PENDING).map(readJson).filter(isValidOp).sort((p, q) => p.at - q.at);
+
+function currentPlateau(id) {
+  const plateau = readMirror(id);
+  return plateau && applyPending(plateau, readQueue().filter((op) => op.plateauId === id), uid);
+}
+
+function notify(id) {
+  callAll(watchers.get(id)?.callbacks ?? [], () => currentPlateau(id));
+}
+
+// Vrai tant que Firebase n'est pas configuré : rien ne quitte ce téléphone.
+export const isLocalMode = () => !firebaseConfig;
+
+// Plateau créé sur ce téléphone avant l'activation de Firebase. Le serveur ne le connaît pas :
+// il reste ici, en lecture seule.
+export const isLocalLeftover = (plateau) =>
+  Boolean(firebaseConfig && plateau) && plateau.owner === localStorage.getItem("uid-local");
+
+function saveMirror(id, plateau) {
+  if (!plateau && isLocalLeftover(readMirror(id))) return; // absent du serveur, mais pas perdu
+  unsaved.delete(id);
+  try {
+    if (plateau) writeJson(MIRROR + id, plateau);
+    else localStorage.removeItem(MIRROR + id);
+  } catch (error) {
+    if (!firebaseConfig) throw error; // sans serveur, ce serait perdu : la saisie est annoncée comme refusée
+    console.warn("Mémoire du téléphone pleine : plateau gardé jusqu'à la fermeture de la page.", error);
+    unsaved.set(id, plateau);
+  }
+  notify(id);
+}
+
+// Un autre onglet de ce téléphone a écrit dans localStorage.
+function onStorage({ key }) {
+  if (key?.startsWith(MIRROR)) notify(key.slice(MIRROR.length));
+  else if (key === null || key.startsWith(PENDING)) [...watchers.keys()].forEach(notify);
+}
+
+// --- Connexion ---
+
+export async function initStore() {
+  window.addEventListener("storage", onStorage);
+  if (!firebaseConfig) {
+    uid = storedId("uid-local");
+    return { uid, online: false };
+  }
+
+  window.addEventListener("online", () => {
+    networkReturned = true;
+    retryNow();
+  });
+  removeInvalidOps();
+  uid = localStorage.getItem("uid-firebase");
+  const attempt = connect();
+  try {
+    await withTimeout(attempt, uid ? KNOWN_TIMEOUT : TIMEOUT);
+  } catch (error) {
+    // Sans réseau, un appareil déjà connu continue sur son miroir ;
+    // la connexion se fait en arrière-plan.
+    if (!uid) throw new StoreError("Connexion impossible : vérifiez le réseau puis rechargez la page.", { cause: error });
+    keepConnecting(attempt);
+  }
+  return { uid, online: connected };
+}
+
+// Safari garde en mémoire l'échec d'un import() : tant que la page n'est pas rechargée, chaque nouvel
+// essai échoue alors sans toucher au réseau. sw.js l'évite en servant le SDK depuis le téléphone ; s'il
+// ne l'a pas, on le voit à l'échec d'un essai lancé après le retour du réseau, et on demande de recharger.
+async function keepConnecting(attempt) {
+  const afterReturn = networkReturned;
+  networkReturned = false;
+  try {
+    await attempt;
+  } catch (error) {
+    console.warn("Connexion à Firebase impossible, nouvel essai.", error);
+    if (afterReturn) callAll(reloadListeners, () => undefined);
+    await new Promise((resolve) => {
+      retryNow = resolve;
+      setTimeout(resolve, networkReturned ? 0 : RETRY_DELAY);
+    });
+    keepConnecting(connect());
+  }
+}
+
+// Prévient quand le réseau est revenu mais que seule la page rechargée pourra se connecter.
+export function onReloadNeeded(cb) {
+  reloadListeners.add(cb);
+  return () => reloadListeners.delete(cb);
+}
+
+// Résolue quand le serveur répond pour la première fois.
+async function connect() {
+  const [{ initializeApp }, { getAuth, signInAnonymously }, database] = await Promise.all([
+    import(`${SDK}/firebase-app.js`),
+    import(`${SDK}/firebase-auth.js`),
+    import(`${SDK}/firebase-database.js`),
+  ]);
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  await auth.authStateReady();
+  const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+  uid = user.uid;
+  localStorage.setItem("uid-firebase", uid);
+
+  remote = { ...database, db: database.getDatabase(app) };
+  for (const id of watchers.keys()) attach(id);
+  await new Promise((resolve) => {
+    remote.onValue(remote.ref(remote.db, ".info/connected"), (snapshot) => {
+      connected = snapshot.val() === true;
+      callAll(connectionListeners, () => connected);
+      if (connected) {
+        resolve();
+        sendQueue();
+      } else {
+        settleAll(); // les saisies en cours sont à l'abri dans la file
+      }
+    });
+  });
+}
+
+// Appelle cb(true ou false) tout de suite puis à chaque changement ; toujours vrai en mode local.
+export function onConnection(cb) {
+  connectionListeners.add(cb);
+  cb(!firebaseConfig || connected);
+  return () => connectionListeners.delete(cb);
+}
+
+const plateauRef = (id, path = "") => remote.ref(remote.db, `plateaux/${id}${path}`);
+
+// --- Lecture ---
+
+export function watchPlateau(id, cb) {
+  if (!watchers.has(id)) {
+    watchers.set(id, { callbacks: new Set(), detach: null });
+    if (remote) attach(id);
+  }
+  const { callbacks } = watchers.get(id);
+  callbacks.add(cb);
+
+  // Avec Firebase, un plateau absent du miroir existe peut-être : on attend le serveur.
+  const known = currentPlateau(id);
+  if (known || !firebaseConfig || isUnreadable(id)) cb(known);
+
+  return () => {
+    callbacks.delete(cb);
+    const watcher = watchers.get(id);
+    if (watcher?.callbacks === callbacks && callbacks.size === 0) {
+      watchers.delete(id);
+      watcher.detach?.();
+    }
+  };
+}
+
+function attach(id) {
+  watchers.get(id).detach = remote.onValue(
+    plateauRef(id),
+    (snapshot) => saveMirror(id, snapshot.val()),
+    (error) => {
+      console.error("Lecture du plateau refusée.", error);
+      notify(id);
+    },
+  );
+}
+
+// Plateaux ouverts sur ce téléphone, du plus récent au plus ancien. Un plateau illisible est passé.
+export function myPlateaux() {
+  return keysOf(MIRROR)
+    .map((key) => readMirror(key.slice(MIRROR.length)))
+    .filter(Boolean)
+    .map((plateau) => ({ id: plateau.id, label: plateauName(plateau), createdAt: plateau.createdAt, leftover: isLocalLeftover(plateau) }))
+    .sort((p, q) => q.createdAt - p.createdAt);
+}
+
+// --- Mise en place (réseau nécessaire avec Firebase) ---
+
+export async function createPlateau(plateau) {
+  if (firebaseConfig) {
+    if (!connected) throw new StoreError(OFFLINE);
+    await withTimeout(remote.set(plateauRef(plateau.id), plain(plateau)));
+  }
+  saveMirror(plateau.id, plateau);
+}
+
+export async function saveConfig(id, config) {
+  if (!firebaseConfig) {
+    const plateau = readMirror(id);
+    if (!plateau) throw new StoreError(NOT_FOUND);
+    if (plateau.owner !== uid) throw new StoreError(OWNER_ONLY);
+    saveMirror(id, applyConfig(plateau, config));
+    return;
+  }
+  if (isLocalLeftover(readMirror(id))) throw new StoreError(READ_ONLY);
+  if (!connected) throw new StoreError(OFFLINE);
+  await withTimeout(
+    withLoadedPlateau(id, async (plateau) => {
+      if (!plateau) throw new StoreError(NOT_FOUND);
+      if (plateau.owner !== uid) throw new StoreError(OWNER_ONLY);
+      // Sur tout le plateau : un score saisi au même moment n'est pas écrasé.
+      await remote.runTransaction(
+        plateauRef(id),
+        (current) => current && plain(applyConfig(normalizePlateau(current), config)),
+        { applyLocally: false },
+      );
+    }),
+  );
+}
+
+// Appelle fn une fois le plateau chargé, et garde le miroir à jour pendant ce temps.
+// Juste après une coupure, si le plateau est déjà suivi, c'est la dernière valeur connue
+// du SDK, pas forcément celle du serveur : fn doit vérifier le résultat de ses écritures.
+async function withLoadedPlateau(id, fn) {
+  let detach;
+  try {
+    const plateau = await new Promise((resolve, reject) => {
+      const onChange = (snapshot) => {
+        resolve(readable(id, snapshot.val())); // fn commence après l'écriture du miroir
+        saveMirror(id, snapshot.val());
+      };
+      detach = remote.onValue(plateauRef(id), onChange, reject);
+    });
+    return await fn(plateau);
+  } finally {
+    detach?.();
+  }
+}
+
+// --- Saisie des scores ---
+
+export function bump(id, fixtureId, half, side, delta, by) {
+  return submit(id, { type: "bump", fixtureId, half, side, delta, by });
+}
+
+export function markDone(id, fixtureId, half, done, by) {
+  return submit(id, { type: "done", fixtureId, half, done, by });
+}
+
+// Résolue quand la saisie est enregistrée, ou mise à l'abri dans la file si le
+// réseau manque ; rejetée si la mi-temps est verrouillée.
+async function submit(id, input) {
+  const plateau = currentPlateau(id);
+  if (!plateau) throw new StoreError(NOT_FOUND);
+  if (isLocalLeftover(plateau)) throw new StoreError(READ_ONLY); // jamais dans la file du serveur
+  const op = { ...input, key: randomId(), plateauId: id, at: nextTime() };
+  if (!isValidOp(op)) throw new StoreError(INVALID);
+  const refusal = explainRefusal(plateau, op, uid);
+  if (refusal) throw new StoreError(refusal.reason);
+
+  if (!firebaseConfig) {
+    saveMirror(id, applyPending(plateau, [op], uid));
+    return;
+  }
+  writeJson(PENDING + op.key, op);
+  notify(id);
+  if (!connected) return;
+  const settled = new Promise((resolve, reject) => waiting.set(op.key, { resolve, reject }));
+  sendQueue();
+  await settled;
+}
+
+// Prévient quand une saisie mise en file est finalement refusée, par exemple parce
+// qu'un autre a validé la mi-temps pendant une coupure. S'abonner avant initStore :
+// la file repart dès la connexion.
+export function onRejected(cb) {
+  rejectionListeners.add(cb);
+  return () => rejectionListeners.delete(cb);
+}
+
+function announceRejection(op, refusal) {
+  const plateau = readMirror(op.plateauId);
+  const { fixtureId } = (plateau && locateOp(plateau, op)) ?? op;
+  callAll(rejectionListeners, () => ({ plateauId: op.plateauId, fixtureId, half: op.half, ...refusal }));
+}
+
+function settle(key, error) {
+  const promise = waiting.get(key);
+  waiting.delete(key);
+  if (error) promise?.reject(error);
+  else promise?.resolve();
+}
+
+const settleAll = () => [...waiting.keys()].forEach((key) => settle(key));
+
+// Un seul onglet envoie à la fois : la file est commune à tout le téléphone.
+const exclusive = (fn) => (navigator.locks ? navigator.locks.request("envoi-des-saisies", fn) : fn());
+
+// Saisies illisibles laissées par une version précédente ou un stockage abîmé.
+function removeInvalidOps() {
+  for (const key of keysOf(PENDING)) {
+    let op = null;
+    try {
+      op = readJson(key);
+    } catch {
+      // texte abîmé : rien à récupérer
+    }
+    if (isValidOp(op)) continue;
+    localStorage.removeItem(key);
+    console.warn("Saisie illisible retirée de la file.", op);
+    if (op?.plateauId && isValidOp({ ...op, type: "done", done: true, by: "?", at: 0 })) announceRejection(op, { reason: INVALID });
+  }
+}
+
+// Retire une saisie de la file ; refusal : pourquoi elle n'est pas enregistrée.
+function leaveQueue(op, refusal) {
+  localStorage.removeItem(PENDING + op.key);
+  failures.delete(op.key);
+  settle(op.key, refusal && new StoreError(refusal.reason));
+  notify(op.plateauId);
+  if (refusal) announceRejection(op, refusal);
+}
+
+// Une panne de réseau laisse la saisie en file aussi longtemps qu'il le faut. Une autre erreur
+// reviendrait sans fin et bloquerait les saisies suivantes : après quelques essais, on l'écarte.
+function keepAfterFailure(op, error) {
+  if (!connected || error instanceof StoreError) return true; // StoreError : délai dépassé
+  failures.set(op.key, (failures.get(op.key) ?? 0) + 1);
+  return failures.get(op.key) < MAX_FAILURES;
+}
+
+// Envoie les saisies une par une, dans l'ordre.
+async function sendQueue() {
+  if (sending) return;
+  sending = true;
+  clearTimeout(retryTimer);
+  let interrupted = false;
+  await exclusive(async () => {
+    while (connected && !interrupted) {
+      const [op] = readQueue();
+      if (!op) break;
+      try {
+        const saved = await withTimeout(send(op));
+        // Le miroir vient d'être mis à jour par le serveur : il donne le motif du refus.
+        const refusal = saved ? null : (explainRefusal(readMirror(op.plateauId), op, uid) ?? { reason: REFUSED });
+        leaveQueue(op, refusal);
+      } catch (error) {
+        interrupted = keepAfterFailure(op, error);
+        console.warn(`Envoi interrompu, la saisie ${interrupted ? "reste en attente" : "est écartée"}.`, error);
+        if (!interrupted) leaveQueue(op, { reason: UNSENDABLE });
+      }
+    }
+  });
+  sending = false;
+  if (!connected) return;
+  if (interrupted) {
+    settleAll();
+    retryTimer = setTimeout(sendQueue, RETRY_DELAY);
+  } else if (readQueue().length > 0) {
+    sendQueue(); // arrivée entre la fin de la boucle et ici
+  } else {
+    settleAll(); // envoyées par un autre onglet
+  }
+}
+
+// Vrai si la saisie est enregistrée, faux si elle est refusée ; erreur si le réseau a manqué.
+// La mise en place connue peut dater d'avant une coupure ou changer pendant l'envoi. La
+// réponse du serveur arrive après le plateau à jour : on relit alors le miroir et, si la
+// rencontre a changé d'identifiant, on renvoie la saisie au bon endroit.
+function send(op) {
+  return withLoadedPlateau(op.plateauId, async () => {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+      const plateau = readMirror(op.plateauId);
+      const target = plateau && locateOp(plateau, op);
+      if (!target) return false;
+      const committed = await writeHalf(target, plateau.owner);
+      const updated = readMirror(op.plateauId);
+      if (committed && !isOrphan(updated, target)) return true;
+      if (!committed) {
+        if (explainRefusal(updated, op, uid)) return false;
+        await pause(ATTEMPT_DELAY); // refus inexpliqué : le miroir est peut-être en retard
+      }
+    }
+    return false;
+  });
+}
+
+// Vrai si la transaction est enregistrée, faux si la mi-temps est verrouillée ou l'écriture refusée.
+async function writeHalf(target, owner) {
+  try {
+    const { committed } = await remote.runTransaction(
+      plateauRef(target.plateauId, `/scores/${target.fixtureId}/${target.half}`),
+      (half) => applyToHalf(half, target, uid, owner),
+      { applyLocally: false },
+    );
+    return committed;
+  } catch (error) {
+    if (/permission.denied/i.test(`${error.code} ${error.message}`)) return false;
+    throw error;
+  }
+}

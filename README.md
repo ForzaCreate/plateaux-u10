@@ -1,0 +1,104 @@
+# Plateaux U10 – RC Noisy-le-Grand
+
+Appli web pour téléphone : préparer un plateau de rugby U10 à 3 clubs, saisir les scores à plusieurs en direct, obtenir les classements.
+
+## Le jour du plateau
+
+1. **Avant les matchs**, l’organisateur touche « Nouveau plateau » : noms des deux autres clubs, 1 ou 2 équipes par club, couleurs, 1 ou 2 terrains. L’appli propose les rencontres. « Ajuster les rencontres » permet de changer l’ordre, de réduire une rencontre à une mi-temps ou de la supprimer.
+2. **Partager** : l’onglet « Partage » donne un lien à envoyer et un QR code à faire scanner. Chaque éducateur indique son prénom à la première ouverture.
+3. **Pendant les matchs**, on touche une rencontre, puis + ou − à chaque essai. À la fin de la mi-temps, on touche « Valider la mi-temps ». Seuls celui qui a validé et l’organisateur peuvent ensuite corriger.
+4. **À la fin**, « Classement » donne les deux tableaux (équipes 1, et général à la moyenne) et « Résultats » la liste à recopier sur les feuilles de match.
+5. **Enregistrer**, en cours de plateau comme à la fin : dans « Résultats », « Enregistrer en PDF » ouvre l’écran d’impression du téléphone, d’où l’on garde une feuille au nom du plateau, avec les classements et tous les scores. « Copier le récapitulatif » donne le même contenu en texte, à coller dans une messagerie.
+
+Une mi-temps ne compte qu’une fois validée, même à 0–0.
+
+## Sans Firebase
+
+L’appli fonctionne telle quelle sur **un seul téléphone**, sans aucun réglage : il suffit de la publier (étape 2 ci-dessous). Les plateaux restent sur ce téléphone. L’onglet « Partage » le rappelle : pour saisir à plusieurs, il faut Firebase.
+
+Quand vous activez Firebase, les plateaux déjà créés restent sur ce téléphone, en lecture seule : leurs scores et leurs classements se consultent toujours, mais ils ne se partagent pas.
+
+## 1. Créer le projet Firebase (saisie à plusieurs)
+
+Firebase est le service gratuit de Google qui transmet les scores d’un téléphone à l’autre. Il faut un compte Google. Les libellés de la console changent parfois : cherchez l’idée, pas le mot exact.
+
+1. Sur <https://console.firebase.google.com>, créez un projet. Les statistiques (Analytics) ne servent pas ici, vous pouvez les refuser.
+2. Dans la liste des produits, trouvez la base de données **Realtime Database** (pas « Firestore », qui est un autre produit) et créez-la :
+   - emplacement : **en Europe** (Belgique, « europe-west1 »). Il ne se change plus ensuite ;
+   - règles de départ : choisissez le mode **verrouillé**, vous les remplacerez à l’étape 5.
+3. Trouvez la partie **Authentication** (connexion des utilisateurs), puis la liste des méthodes de connexion, et activez la méthode **anonyme**. Personne n’aura de compte à créer : elle sert à distinguer les téléphones.
+4. Dans les paramètres du projet, ajoutez une **application Web**. Firebase affiche un bloc `firebaseConfig = { … }`. Ouvrez `js/firebase-config.js`, remplacez la dernière ligne `export default null;` par ce bloc, sous cette forme, puis enregistrez :
+
+   ```js
+   export default {
+     apiKey: "AIza…",
+     authDomain: "mon-projet.firebaseapp.com",
+     databaseURL: "https://mon-projet-default-rtdb.europe-west1.firebasedatabase.app",
+     projectId: "mon-projet",
+     appId: "1:1234567890:web:abcdef",
+   };
+   ```
+
+   Vérifiez que la ligne **`databaseURL`** est présente : elle peut manquer si l’application Web a été ajoutée avant la base. L’adresse est affichée en haut de la page de la base de données.
+5. Revenez à la base de données, ouvrez ses **règles** de sécurité, effacez tout, collez le contenu de `database.rules.json` et publiez.
+
+Les valeurs de `firebase-config.js` ne sont pas des secrets : tout visiteur du site peut les lire, c’est prévu. **Ce sont les règles de l’étape 5 qui protègent les données.** Ne laissez jamais la base en « mode test ».
+
+## 2. Publier sur GitHub Pages
+
+1. Créez un compte sur <https://github.com>, puis un dépôt (repository), par exemple `plateaux`. Avec un compte gratuit, il doit être **public**.
+2. Déposez-y les fichiers en gardant les dossiers : `index.html`, `manifest.webmanifest`, `sw.js`, `assets/`, `css/`, `js/`. Les dossiers `docs/`, `tests/` et `tools/` ne servent pas au site.
+3. Dans les réglages du dépôt, partie **Pages**, choisissez de publier depuis la branche principale (`main`), dossier racine.
+4. Après quelques minutes, l’adresse du site s’affiche au même endroit : `https://votre-compte.github.io/plateaux/`.
+
+### Modifier l’appli plus tard
+
+- `js/firebase-config.js` et `assets/logo.png` : remplacez le fichier, c’est tout.
+- **Tout autre fichier** : changez aussi la valeur de `VERSION` au début de `sw.js`, sinon les téléphones déjà équipés gardent l’ancienne version. Avec Node.js, `npm run version` le fait ; à la main, n’importe quelle nouvelle valeur convient.
+
+À la visite suivante, le téléphone télécharge la nouvelle version et affiche « Nouvelle version disponible, rechargez ». Rien à vider à la main.
+
+## 3. Ajouter le logo
+
+Déposez le logo du club sous le nom exact `assets/logo.png` : PNG à fond transparent, environ 353 × 400 pixels, lisible sur le bleu marine de l’en-tête. En attendant, l’en-tête affiche « RCN ».
+
+## À savoir
+
+- **Les droits de l’organisateur sont liés au navigateur qui a créé le plateau.** Effacer les données du navigateur, changer de téléphone ou de navigateur les fait perdre : les scores restent, mais plus personne ne peut modifier la mise en place ni corriger les mi-temps validées par d’autres.
+- **Sur iPhone**, l’icône ajoutée à l’écran d’accueil et Safari ne partagent pas leurs données. Choisissez l’un des deux et gardez-le : installez l’icône *avant* de créer le plateau, puis passez toujours par elle. Safari peut aussi effacer les données d’un site resté plusieurs jours sans visite ; l’icône évite ce problème.
+- **Pas de navigation privée pour créer le plateau.** À la fermeture de la fenêtre privée, le navigateur oublie tout : les droits de l’organisateur et, sans Firebase, le plateau lui-même.
+- **Toute personne qui a le lien peut saisir des scores.** Envoyez-le aux éducateurs, pas dans un groupe public.
+- **La première ouverture demande du réseau**, de même que créer un plateau ou changer la mise en place avec Firebase. Ensuite, l’appli s’ouvre sans réseau et les scores saisis partent au retour de la connexion. Si l’appli affiche « Réseau revenu, rechargez », ou si le bandeau « Hors ligne » reste affiché alors que le réseau est revenu, rechargez la page : les saisies en attente sont gardées.
+
+## Premier essai réel
+
+À faire avant le premier plateau, avec deux téléphones (A crée le plateau, B ouvre le lien) :
+
+- [ ] B saisit un essai : il apparaît sur A sans recharger.
+- [ ] B valide la mi-temps : A la voit « Validée ».
+- [ ] A touche « Corriger », change le score et valide : B voit le nouveau score, et ne peut plus corriger cette mi-temps.
+- [ ] A change la mise en place (par exemple, une équipe de plus) : la confirmation annonce les scores perdus ou conservés, et les scores conservés sont toujours là sur les deux téléphones.
+- [ ] B passe en mode avion, saisit deux essais : le bandeau « Hors ligne » s’affiche. B quitte le mode avion : les essais arrivent sur A et le bandeau disparaît.
+- [ ] B ferme l’appli, passe en mode avion et la rouvre : le plateau s’affiche. B saisit un essai, puis quitte le mode avion **sans recharger la page** : l’essai arrive sur A en quelques secondes. À faire surtout sur iPhone.
+- [ ] Sur chaque téléphone, « Résultats » puis « Enregistrer en PDF » : la feuille s’affiche et s’enregistre sous le nom du plateau. Sur iPhone, essayez aussi depuis l’icône de l’écran d’accueil ; si l’impression ne s’y ouvre pas, utilisez « Copier le récapitulatif ».
+
+Si rien n’arrive sur le second téléphone, vérifiez dans l’ordre : la ligne `databaseURL`, la connexion anonyme activée, les règles collées et publiées.
+
+## Pour un développeur
+
+Site statique sans étape de compilation. Node.js 22 ou plus récent, pour les tests seulement.
+
+```sh
+python3 -m http.server          # ouvrir http://localhost:8000
+npm test                        # logique, règles de sécurité, liste de fichiers et version de sw.js
+npm run test:rules              # règles de sécurité seules (évaluateur simplifié, pas le vrai moteur)
+npm install --no-save playwright && npx playwright install chromium
+npm run test:browser            # parcours complet, faux Firebase, hors ligne (Chromium)
+npm run version                 # après toute modification de l’appli
+```
+
+En développement, le service worker sert les fichiers enregistrés : cochez « Bypass for network » dans les outils du navigateur, ou lancez `npm run version` après chaque changement.
+
+Version du SDK Firebase : `SDK` dans `js/store.js` et `SDK_FILES` dans `sw.js`, à changer ensemble (`npm test` le vérifie).
+
+Polices : Barlow Condensed et Inter (SIL Open Font License, `assets/fonts/`). QR code : qrcode-generator 1.4.4 (MIT, `js/vendor/`).
