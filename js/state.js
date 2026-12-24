@@ -1,6 +1,7 @@
 // Opérations sur l'état d'un plateau (fonctions pures : rien n'est modifié sur place).
 
 import { buildTeams, generateFixtures } from "./fixtures.js";
+import { isMatchSec } from "./standings.js";
 
 const NOISY_NAME = "Noisy-le-Grand";
 const NAME_MAX = 30;
@@ -169,9 +170,13 @@ export function isValidPlateau(plateau) {
 
 // --- Scores d'une mi-temps ---
 
+const isScore = (score) => Number.isInteger(score) && score >= 0 && score <= SCORE_MAX;
+
+export const addTries = (score, delta) => Math.min(SCORE_MAX, Math.max(0, score + delta));
+
 export function bumpScore(half, side, delta, by, now) {
   const current = half ?? EMPTY_HALF;
-  return { ...current, [side]: Math.min(SCORE_MAX, Math.max(0, current[side] + delta)), by, at: now };
+  return { ...current, [side]: addTries(current[side], delta), by, at: now };
 }
 
 // « by » et « at » : dernière modification du score ; valider ou rouvrir n'y touche pas, sauf
@@ -190,7 +195,18 @@ export function canEdit(half, uid, owner) {
   return uid != null && (uid === half.uid || uid === owner);
 }
 
-// --- Saisies (« op ») : { type: "bump", side, delta } ou { type: "done", done },
+const HALF_FIELDS = ["a", "b", "done", "by", "at", "uid", "doneBy"];
+
+export const sameHalf = (p, q) => HALF_FIELDS.every((field) => p?.[field] === q?.[field]);
+
+// Correction d'une mi-temps validée, écrite en une fois : une nouvelle validation, au nom de qui corrige.
+// undefined si la mi-temps n'est plus celle d'où la correction est partie (from).
+function correctHalf(half, { a, b, from, by, at }, uid) {
+  if (!half?.done || !sameHalf(half, from)) return undefined;
+  return { a, b, done: true, by, at, uid, doneBy: by };
+}
+
+// --- Saisies (« op ») : { type: "bump", side, delta }, { type: "done", done } ou { type: "correct", a, b, from },
 // avec { fixtureId, half: "h1"|"h2", by, at, clubs, keys }. clubs, keys : voir clubMarks, au moment de la
 // saisie, car fixtureId ne contient que la place des clubs (absents des saisies d'une version précédente) ---
 
@@ -204,6 +220,7 @@ export function isValidOp(op) {
   if (op.keys !== undefined && !(Array.isArray(op.keys) && op.keys.every((key) => key === null || isText(key)))) return false;
   if (typeof op.by !== "string" || op.by === "" || op.by.length > AUTHOR_MAX) return false;
   if (op.type === "done") return typeof op.done === "boolean";
+  if (op.type === "correct") return isScore(op.a) && isScore(op.b) && isValidHalf(op.from) && op.from.done;
   return op.type === "bump" && ["a", "b"].includes(op.side) && Number.isInteger(op.delta) && op.delta !== 0;
 }
 
@@ -230,16 +247,19 @@ export function locateOp(plateau, op) {
   const fixture = plateau.config.fixtures.find((f) => pairKey(f.a, f.b) === pairKey(a, b));
   if (!fixture || !PLAYED_HALVES[fixture.mode].includes(op.half)) return null;
   const located = { ...op, fixtureId: fixture.id, ...clubMarks(plateau) };
-  if (op.type === "bump" && fixture.a !== a) located.side = op.side === "a" ? "b" : "a";
+  if (fixture.a === a) return located;
+  if (op.type === "bump") located.side = op.side === "a" ? "b" : "a";
+  if (op.type === "correct") Object.assign(located, { a: op.b, b: op.a, from: { ...op.from, a: op.from.b, b: op.from.a } });
   return located;
 }
 
-// Applique une saisie à une mi-temps ; undefined si elle est verrouillée.
-// L'auteur et l'heure identifient la dernière touche + ou − : renvoyée après une coupure alors
+// Applique une saisie à une mi-temps ; undefined si elle est verrouillée, ou si elle a changé sous une correction.
+// L'auteur et l'heure identifient la dernière touche + ou −, ou la dernière correction : renvoyée après une coupure alors
 // qu'elle était déjà enregistrée, elle n'est pas comptée deux fois.
 export function applyToHalf(half, op, uid, owner) {
   if (half && half.at === op.at && half.by === op.by) return half;
   if (!canEdit(half, uid, owner)) return undefined;
+  if (op.type === "correct") return correctHalf(half, op, uid);
   return op.type === "bump"
     ? bumpScore(half, op.side, op.delta, op.by, op.at)
     : setDone(half, op.done, op.by, uid, op.at);
@@ -255,13 +275,17 @@ export function isOrphan(plateau, { fixtureId, half }) {
 // Pourquoi une saisie ne peut pas être enregistrée : { reason, doneBy? }, ou null si elle peut l'être.
 export function explainRefusal(plateau, op, uid) {
   if (!plateau) return { reason: "Plateau introuvable." };
+  const matchSec = isMatchSec(plateau.config.fixtures);
   const target = locateOp(plateau, op);
-  if (!target) return { reason: "Cette mi-temps ne fait plus partie du plateau." };
+  if (!target) return { reason: `${matchSec ? "Ce match" : "Cette mi-temps"} ne fait plus partie du plateau.` };
   const half = plateau.scores[target.fixtureId]?.[target.half];
-  if (canEdit(half, uid, plateau.owner)) return null;
+  if (canEdit(half, uid, plateau.owner)) {
+    if (applyToHalf(half, target, uid, plateau.owner)) return null;
+    return { reason: `${matchSec ? "Le match a été modifié" : "La mi-temps a été modifiée"} sur un autre téléphone entre-temps.` };
+  }
   const { doneBy } = half;
   return {
-    reason: `Mi-temps validée par ${doneBy} : seuls ${doneBy} et le créateur du plateau peuvent la modifier.`,
+    reason: `${matchSec ? "Match validé" : "Mi-temps validée"} par ${doneBy} : seuls ${doneBy} et le créateur du plateau peuvent ${matchSec ? "le" : "la"} modifier.`,
     doneBy,
   };
 }

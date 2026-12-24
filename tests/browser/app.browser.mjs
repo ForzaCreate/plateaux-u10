@@ -32,8 +32,8 @@ async function newPhone(options) {
 }
 
 // Les chiffres d'une colonne s'arrêtent tous au même endroit, sous leur titre : on les compare d'un coup d'œil.
-async function assertColumns(page) {
-  const tables = await page.locator(".standings table").evaluateAll((all) =>
+async function assertColumns(page, selector = ".standings table") {
+  const tables = await page.locator(selector).evaluateAll((all) =>
     all.map((table) => {
       const content = (cell) => {
         const range = document.createRange();
@@ -44,13 +44,16 @@ async function assertColumns(page) {
       const lines = [...table.rows].map((row) => [...row.cells].slice(2));
       return {
         columns: lines[0].map((_, index) => [...new Set(lines.map((cells) => rightEdge(cells[index])))]),
+        // Écart entre deux chiffres voisins : collés, « 4,5 » et « 2,5 » se liraient « 4,52,5 ».
+        gap: Math.min(...lines.slice(1).flatMap((cells) => cells.slice(1, 8).map((cell, index) => content(cell).left - content(cells[index]).right))),
         overlaps: lines.flat().filter((cell) => content(cell).left < cell.getBoundingClientRect().left).map((cell) => cell.textContent),
         heights: new Set([...table.tBodies[0].rows].map((row) => Math.round(row.getBoundingClientRect().height))).size,
       };
     }),
   );
   assert.ok(tables.length > 0);
-  for (const { columns, overlaps, heights } of tables) {
+  for (const { columns, overlaps, heights, gap } of tables) {
+    assert.ok(gap >= 3, `chiffres collés : ${gap} px`);
     for (const edges of columns) assert.equal(edges.length, 1, `colonne décalée : ${edges}`);
     assert.deepEqual(overlaps, [], "chiffre plus large que sa colonne");
     assert.equal(heights, 1, "une seule ligne par équipe");
@@ -189,18 +192,21 @@ for (const viewport of SIZES) {
 }
 
 // Plateau déjà en mémoire du téléphone. finished : toutes les mi-temps validées ; sinon, en cours.
-async function openSavedPlateau(page, { teams, names = ["Neuilly", "Champs"], terrains = 2, finished, owner = "u-autre" }) {
+async function openSavedPlateau(page, { teams, names = ["Neuilly", "Champs"], terrains = 2, finished, matchSec = false, owner = "u-autre" }) {
   await page.goto(app.url);
   await page.evaluate(
     async (options) => {
       const { newPlateau } = await import("/plateaux/js/state.js");
+      const { buildTeams, generateFixtures } = await import("/plateaux/js/fixtures.js");
       const clubs = ["Noisy-le-Grand", ...options.names].map((name, index) => ({
         name,
         teams: options.teams[index],
         color: ["#0072cf", "#b91c1c", "#facc15", "#7e22ce", "#111827"][index],
       }));
       const createdAt = new Date(2026, 11, 24, 9, 5).getTime();
-      const plateau = newPlateau({ clubs, terrains: options.terrains, sameClub: options.sameClub }, options.owner, "p1", createdAt);
+      const { terrains, sameClub, matchSec } = options;
+      const fixtures = generateFixtures(buildTeams(clubs), { sameClub, matchSec });
+      const plateau = newPlateau({ clubs, terrains, sameClub, fixtures }, options.owner, "p1", createdAt);
       plateau.config.fixtures.forEach(({ id, mode }, index) => {
         const half = (a, b, done = true) => ({ a, b, done, by: "Paul", at: 1, uid: "u-paul", doneBy: "Paul" });
         if (options.finished || index < 3) {
@@ -211,7 +217,7 @@ async function openSavedPlateau(page, { teams, names = ["Neuilly", "Champs"], te
       localStorage.setItem("plateau:p1", JSON.stringify(plateau));
       localStorage.setItem("prenom", "Paul");
     },
-    { teams, names, terrains, finished, owner, sameClub: teams.every((count) => count === 2) },
+    { teams, names, terrains, finished, owner, matchSec, sameClub: !matchSec && teams.every((count) => count === 2) },
   );
   await page.goto(`${app.url}#/p/p1/resultats`);
   await page.waitForSelector(".results");
@@ -567,9 +573,13 @@ test("5 clubs avec Firebase : création, scores, puis club 4 retiré après conf
   );
   // L'organisateur corrige une mi-temps validée par Paul ; Paul voit le score suivre.
   await openHalf(page, "c3t1-c0t1-h1");
-  await page.click("#reopen");
-  await until(() => firebase.get(`plateaux/${id}/scores/c3t1-c0t1/h1/done`), false);
-  await until(async () => (await paul.page.innerText("#match-c3t1-c0t1-h1")).replace(/\s+/g, " ").includes("Meaux 1"), true, "score de Meaux");
+  await page.click("#correct");
+  await page.click("#step-a1");
+  await pause(page);
+  await page.click("#save-correction");
+  await until(async () => (await paul.page.innerText("#match-c3t1-c0t1-h1")).replace(/\s+/g, " ").includes("Meaux 2"), true, "score de Meaux");
+  const { a, done, by, uid, doneBy } = firebase.get(`plateaux/${id}/scores/c3t1-c0t1/h1`);
+  assert.deepEqual({ a, done, by, uid, doneBy }, { a: 2, done: true, by: "Camille", uid: "u-camille", doneBy: "Camille" });
   assert.deepEqual(firebase.errors, []);
 });
 
@@ -1344,12 +1354,16 @@ for (const [name, viewport, insets] of [
     await page.click("#validate");
     await pause(page);
     await assertSafe("mi-temps validée", ".actionbar");
-    const reopen = page.locator("#reopen");
-    assert.equal(await reopen.innerText(), "Corriger");
-    assert.ok(await reopen.isEnabled());
-    const box = await reopen.boundingBox();
+    const correct = page.locator("#correct");
+    assert.equal(await correct.innerText(), "Corriger");
+    assert.ok(await correct.isEnabled());
+    const box = await correct.boundingBox();
     assert.ok(box.y >= 0 && box.y + box.height <= viewport.height - insets.bottom, "« Corriger » visible sans défiler");
-    await page.click("#back >> nth=1");
+    await correct.click();
+    await page.waitForSelector("#save-correction");
+    await assertSafe("correction", ".actionbar");
+    await pause(page);
+    await page.click("#back");
     await page.waitForSelector(".matches");
     for (const screen of ["classement", "resultats"]) {
       await tab(page, screen);
@@ -1377,13 +1391,497 @@ test("mi-temps validée : « Corriger » pour qui peut corriger, sinon désactiv
   await until(() => firebase.get(`plateaux/${id}/scores/c0t1-c1t1/h1/done`), true);
   for (const [{ page }, enabled] of [[paul, true], [camille, true], [nina, false]]) {
     if (page !== paul.page) await openHalf(page, "c0t1-c1t1-h1");
-    await page.waitForSelector("#reopen");
-    assert.equal(await page.locator("#reopen").isEnabled(), enabled);
-    const box = await page.locator("#reopen").boundingBox();
+    await page.waitForSelector("#correct");
+    assert.equal(await page.locator("#correct").isEnabled(), enabled);
+    const box = await page.locator("#correct").boundingBox();
     assert.ok(box.y >= 0 && box.y + box.height <= SIZES[1].height, "visible sans défiler");
     assert.equal(await page.locator(".step:visible").count(), 0);
   }
   assert.match(await nina.page.innerText(".actionbar"), /Paul/);
+  assert.deepEqual(firebase.errors, []);
+});
+
+// --- Corriger une mi-temps validée : un brouillon, puis une nouvelle validation ---
+
+const CORRECTED = "c0t1-c1t1"; // première rotation
+const CARD = `#match-${CORRECTED}-h1`;
+const CURRENT = ".rotation.is-current .match";
+const ABANDONED = "text=Le score a été modifié sur un autre téléphone, votre correction a été abandonnée.";
+const halfOf = (firebase, id) => firebase.get(`plateaux/${id}/scores/${CORRECTED}/h1`);
+const scoreOf = (firebase, id) => {
+  const { a, b, done } = halfOf(firebase, id);
+  return `${a}-${b}${done ? "V" : ""}`;
+};
+const shownScore = async (page) => (await page.locator(".score").allInnerTexts()).join("-");
+const currentIds = (page) => page.locator(CURRENT).evaluateAll((all) => all.map((match) => match.id));
+const cardScore = async (page) => (await page.locator(`${CARD} .team-score`).allInnerTexts()).join("-");
+const queued = (page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("saisie:")).length);
+
+// Camille organise ; Paul valide 2-1 la première rotation, la deuxième est à jouer.
+async function validatedByPaul(options) {
+  const firebase = createFakeFirebase(browser);
+  const [camille, paul] = [await firebase.phone("camille", options), await firebase.phone("paul", options)];
+  await createPlateau(camille.page);
+  const id = idOf(camille.page);
+  await join(paul.page, id, "Paul");
+  const first = (await currentIds(paul.page)).map((match) => match.replace("match-", ""));
+  assert.ok(first.includes(`${CORRECTED}-h1`));
+  for (const match of first) await enterScore(paul.page, match, 2, 1);
+  for (const { page } of [camille, paul]) {
+    await until(() => page.locator(".match[data-state=done]").count(), first.length, "première rotation validée");
+  }
+  // Le classement ne compte qu'une rencontre dont les deux mi-temps sont validées.
+  firebase.write(`plateaux/${id}/scores/${CORRECTED}/h2`, { a: 0, b: 0, done: true, by: "Paul", at: 1, uid: "u-paul", doneBy: "Paul" });
+  const current = await currentIds(camille.page);
+  assert.ok(current.length > 0 && !current.includes(CARD.slice(1)));
+  const assertCurrent = async (page) => {
+    assert.deepEqual(await currentIds(page), current, "À jouer maintenant");
+    assert.equal(await page.locator(CARD).getAttribute("data-state"), "done");
+  };
+  return { firebase, id, camille, paul, assertCurrent };
+}
+
+// Ouvre la correction du score 2-1 et ajoute des essais à la seconde équipe : 2-3.
+async function draft(page, tries = 2) {
+  await openHalf(page, `${CORRECTED}-h1`);
+  await page.click("#correct");
+  for (let count = 0; count < tries; count += 1) await page.click("#step-b1");
+  assert.equal(await shownScore(page), `2-${1 + tries}`);
+}
+
+for (const viewport of SIZES) {
+  const size = `${viewport.width}x${viewport.height}`;
+  test(`corriger : invisible pour les autres jusqu'à « Valider la correction », et jamais « En cours », ${size}`, async () => {
+    const { firebase, id, camille, paul, assertCurrent } = await validatedByPaul({ viewport });
+    const { page } = paul;
+    const validated = halfOf(firebase, id);
+    // Tout ce que Camille voit passer, et tout ce que le serveur enregistre.
+    await camille.page.evaluate((card) => {
+      const read = () => [document.querySelector(card).dataset.state, ...[...document.querySelectorAll(`${card} .team-score`)].map((score) => score.textContent)].join(" ");
+      window.seen = [read()];
+      window.observer = new MutationObserver(() => window.seen.at(-1) !== read() && window.seen.push(read()));
+      window.observer.observe(document.querySelector("#screen"), { subtree: true, childList: true, attributes: true, characterData: true });
+    }, CARD);
+    const writes = [];
+    const { write } = firebase;
+    firebase.write = (path, value) => {
+      writes.push(path);
+      write(path, value);
+    };
+
+    await openHalf(page, `${CORRECTED}-h1`);
+    await shot(page, `validee-${size}`);
+    // Un + touché aussitôt après « Corriger » compte.
+    await page.evaluate(() => {
+      document.querySelector("#correct").click();
+      document.querySelector("#step-b1").click();
+    });
+    assert.equal(await shownScore(page), "2-2");
+    await page.click("#step-b1");
+    assert.equal(await shownScore(page), "2-3");
+    assert.equal(await page.innerText(".scoring-head .hint"), "Correction non enregistrée");
+    assert.equal(await textOf(page, ".author"), "Score validé : 2 – 1");
+    await pause(page);
+    await shot(page, `correction-${size}`);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(halfOf(firebase, id), validated);
+    assert.equal(await queued(page), 0);
+    await assertCurrent(camille.page);
+
+    // Annuler : retour au score validé, rien n'a été écrit.
+    await page.click("#cancel-correction");
+    await page.waitForSelector("#correct");
+    assert.equal(await shownScore(page), "2-1");
+    await pause(page);
+    assert.deepEqual(writes, []);
+
+    // Un score inchangé se referme sans écriture.
+    await page.click("#correct");
+    await page.click("#step-a1");
+    await page.click("#step-a-1");
+    await pause(page);
+    await page.click("#save-correction");
+    await page.waitForSelector("#correct");
+    await pause(page);
+    assert.deepEqual(writes, []);
+
+    // Valider : une seule écriture.
+    await page.click("#correct");
+    await page.click("#step-b1");
+    await page.click("#step-b1");
+    await pause(page);
+    await page.click("#save-correction");
+    await page.waitForSelector("#correct");
+    assert.equal(await shownScore(page), "2-3");
+    await until(() => scoreOf(firebase, id), "2-3V");
+    await until(() => cardScore(camille.page), "2-3");
+    assert.equal(writes.length, 1);
+    assert.deepEqual(await camille.page.evaluate(() => (observer.disconnect(), seen)), ["done 2 1", "done 2 3"]);
+    await page.click("#back >> nth=0");
+    await page.waitForSelector(".matches");
+    for (const phone of [camille, paul]) {
+      await assertCurrent(phone.page);
+      await tab(phone.page, "classement");
+      await phone.page.waitForSelector(".standings");
+      assert.equal((await rowsOf(phone.page, "[data-scope=firsts] tbody tr"))[0], "1 Neuilly 1 3 1 1 0 0 3 2 +1");
+    }
+    assert.deepEqual(firebase.errors, []);
+  });
+
+  test(`quitter une correction non enregistrée : l'appli demande de valider ou d'annuler, ${size}`, async () => {
+    const { firebase, id, camille, paul, assertCurrent } = await validatedByPaul({ viewport });
+    const { page } = paul;
+    const url = () => page.evaluate(() => location.hash);
+    const exits = {
+      "flèche de retour": () => page.click("#back"),
+      "bouton Retour du téléphone": () => page.evaluate(() => history.back()),
+      "blason de l'en-tête": () => page.click(".brand"),
+      "adresse changée": (hash = `#/p/${id}/classement`) => page.evaluate((hash) => (location.hash = hash), hash),
+    };
+    const open = async () => {
+      if (!(await url()).endsWith("/matchs")) await page.goto(`${app.url}#/p/${id}/matchs`);
+      await page.waitForSelector(".matches");
+      await draft(page);
+      await pause(page);
+    };
+    for (const [name, leave] of Object.entries(exits)) {
+      await open();
+      const scoring = await url();
+      await leave();
+      await page.waitForSelector("#dialog[open]");
+      assert.match(await textOf(page, "#dialog"), /Correction non enregistrée .*Score validé : 2 – 1\. Votre correction : 2 – 3\./, name);
+      await assertFits(page);
+      await page.click("#dialog [value=discard]", { delay: 0 }); // première demi-seconde ignorée
+      assert.ok(await page.locator("#dialog").evaluate((dialog) => dialog.open), name);
+      if (name === "flèche de retour") {
+        await pause(page);
+        await shot(page, `quitter-${size}`);
+      }
+      // Rester : la correction et l'adresse sont toujours là.
+      await answer(page, "stay");
+      await until(url, scoring, name);
+      assert.equal(await shownScore(page), "2-3", name);
+      await pause(page);
+      // Annuler : on part, rien n'a été écrit.
+      await leave();
+      await answer(page, "discard");
+      await page.waitForSelector(".scoring", { state: "detached" });
+      assert.equal(scoreOf(firebase, id), "2-1V", name);
+      if (name === "blason de l'en-tête") await page.waitForSelector(".hero");
+      else await page.waitForSelector(name === "adresse changée" ? ".standings" : ".matches");
+    }
+    // Échap vaut « Continuer ».
+    await open();
+    await page.click("#back");
+    await page.waitForSelector("#dialog[open]");
+    await page.keyboard.press("Escape");
+    assert.equal(await shownScore(page), "2-3");
+    await pause(page);
+    await page.click("#cancel-correction");
+    // Un score inchangé laisse partir sans question.
+    await pause(page);
+    await page.click("#correct");
+    await page.click("#back");
+    await page.waitForSelector(".matches");
+    assert.equal(await page.locator("#dialog[open]").count(), 0);
+    // Valider en partant, par chaque sortie : une nouvelle validation à chaque fois.
+    let tries = 1;
+    for (const [name, leave] of Object.entries(exits)) {
+      if (!(await url()).endsWith("/matchs")) await page.goto(`${app.url}#/p/${id}/matchs`);
+      await openHalf(page, `${CORRECTED}-h1`);
+      await page.click("#correct");
+      await page.click("#step-b1");
+      tries += 1;
+      await leave();
+      await answer(page, "save");
+      await page.waitForSelector(".scoring", { state: "detached" });
+      await until(() => scoreOf(firebase, id), `2-${tries}V`, name);
+    }
+    await until(() => cardScore(camille.page), `2-${tries}`);
+    await assertCurrent(camille.page);
+    assert.deepEqual(firebase.errors, []);
+  });
+
+  test(`annuler la validation : confirmée d'une phrase, puis la mi-temps se saisit de nouveau, ${size}`, async () => {
+    const { firebase, id, camille, paul } = await validatedByPaul({ viewport });
+    const { page } = paul;
+    await openHalf(page, `${CORRECTED}-h1`);
+    assert.equal(await page.locator("#cancel-validation").count(), 0); // seulement pendant une correction
+    await page.click("#correct");
+    await page.click("#step-b1");
+    await page.click("#cancel-validation");
+    assert.ok(
+      (await textOf(page, "#dialog")).includes("La mi-temps repassera « en cours » et ne comptera plus au classement tant qu’elle n’est pas validée de nouveau."),
+    );
+    await assertFits(page);
+    await pause(page);
+    await shot(page, `annuler-validation-${size}`);
+    await answer(page, "stay");
+    assert.equal(await shownScore(page), "2-2"); // la correction continue
+    assert.equal(scoreOf(firebase, id), "2-1V");
+    await pause(page);
+    await page.click("#cancel-validation");
+    await answer(page, "reopen");
+    await page.waitForSelector("#validate");
+    await until(() => scoreOf(firebase, id), "2-1");
+    await until(() => camille.page.locator(CARD).getAttribute("data-state"), "live");
+    assert.equal((await currentIds(camille.page))[0], CARD.slice(1));
+    // Validée de nouveau : pas de correction restée ouverte.
+    await pause(page);
+    await page.click("#validate");
+    await page.waitForSelector("#correct");
+    await until(() => scoreOf(firebase, id), "2-1V");
+    assert.deepEqual(firebase.errors, []);
+  });
+}
+
+test("correction par l'organisateur : une nouvelle validation à son nom, que Paul ne corrige plus", async () => {
+  const { firebase, id, camille, paul } = await validatedByPaul();
+  const { page } = camille;
+  await draft(page);
+  await pause(page);
+  await page.click("#save-correction");
+  await page.waitForSelector("#correct");
+  assert.match(await textOf(page, ".author"), /^Saisi par Camille à .+ · Validée par Camille$/);
+  // Une touche doublée sur « Valider la correction » n'en ouvre pas une autre.
+  await page.evaluate(() => document.querySelector("#correct").click());
+  assert.equal(await page.locator("#save-correction").count(), 0);
+  await until(() => scoreOf(firebase, id), "2-3V");
+  await openHalf(paul.page, `${CORRECTED}-h1`);
+  assert.ok(await paul.page.locator("#correct").isDisabled());
+  // Le menu de l'en-tête pose aussi la question.
+  await pause(page);
+  await page.click("#correct");
+  await page.click("#step-a1");
+  const leaveByMenu = async (choice) => {
+    await page.click(".menu summary");
+    await page.click(`.menu a[href$="/setup"]`);
+    await page.waitForSelector("#dialog[open]");
+    await answer(page, choice);
+  };
+  await leaveByMenu("stay");
+  assert.equal(await shownScore(page), "3-3");
+  for (const [choice, saved] of [["discard", "2-3V"], ["save", "3-3V"]]) {
+    await leaveByMenu(choice);
+    await page.waitForSelector("#setup");
+    await until(() => scoreOf(firebase, id), saved, choice);
+    await page.goto(`${app.url}#/p/${id}/matchs`);
+    await openHalf(page, `${CORRECTED}-h1`);
+    await page.click("#correct");
+    await page.click("#step-a1");
+  }
+  // Recharger la page pendant une correction l'abandonne.
+  await page.reload();
+  await page.waitForSelector("#correct");
+  assert.equal(await shownScore(page), "3-3");
+  assert.deepEqual(firebase.errors, []);
+});
+
+for (const viewport of [...SIZES, { width: 844, height: 390 }]) {
+  const size = `${viewport.width}x${viewport.height}`;
+  test(`question refermée d'une touche doublée : la correction reste telle quelle, rien n'est écrit, ${size}`, async () => {
+    const { firebase, id, paul } = await validatedByPaul({ viewport, hasTouch: true });
+    const { page } = paul;
+    const validated = halfOf(firebase, id);
+    await draft(page);
+    for (const opener of ["#back", "#cancel-validation"]) {
+      for (const gap of [0, 60, 120, 250, 400]) {
+        for (const place of [0.1, 0.5, 0.9]) {
+          await pause(page);
+          await page.click(opener);
+          await pause(page);
+          const box = await page.locator("#dialog [value=stay]").boundingBox();
+          const [x, y] = [box.x + box.width * place, box.y + box.height / 2];
+          await page.touchscreen.tap(x, y);
+          if (gap) await page.waitForTimeout(gap);
+          await page.touchscreen.tap(x, y);
+          const label = `${opener}, ${gap} ms, ${place}`;
+          await page.waitForTimeout(50);
+          assert.equal(await page.locator("#dialog[open]").count(), 0, label);
+          assert.equal(await page.locator("#save-correction").count(), 1, label);
+          assert.equal(await shownScore(page), "2-3", label);
+        }
+      }
+    }
+    assert.deepEqual(halfOf(firebase, id), validated);
+    assert.equal(await queued(page), 0);
+    // Une touche doublée sur « Annuler la validation » n'ajoute pas d'essai à la mi-temps rouverte.
+    await pause(page);
+    await page.click("#cancel-validation");
+    await pause(page);
+    const box = await page.locator("#dialog [value=reopen]").boundingBox();
+    for (const place of [0.9, 0.9]) await page.touchscreen.tap(box.x + box.width * place, box.y + box.height / 2);
+    await page.waitForSelector("#validate");
+    await pause(page);
+    assert.equal(scoreOf(firebase, id), "2-1");
+    assert.deepEqual(firebase.errors, []);
+  });
+}
+
+test("mi-temps retirée pendant une question sur la correction : la question se referme et le message le dit", async () => {
+  const { firebase, id, paul } = await validatedByPaul();
+  const { page } = paul;
+  const path = `plateaux/${id}/config/fixtures`;
+  const fixtures = firebase.get(path);
+  for (const opener of ["#back", "#cancel-validation"]) {
+    await draft(page);
+    await page.click(opener);
+    await page.waitForSelector("#dialog[open]");
+    firebase.write(path, fixtures.map((fixture) => (fixture.id === CORRECTED ? { ...fixture, mode: "off" } : fixture)));
+    await page.waitForSelector("text=L’organisateur a retiré cette mi-temps du plateau, votre correction a été abandonnée.");
+    assert.equal(await page.locator("#dialog[open]").count(), 0);
+    assert.equal(await page.innerText("h1"), "Mi-temps retirée");
+    await page.click(".toast button");
+    await pause(page);
+    await page.click("#back");
+    await page.waitForSelector(".matches");
+    firebase.write(path, fixtures);
+    await page.waitForSelector(CARD);
+  }
+  assert.equal(scoreOf(firebase, id), "2-1V");
+  assert.deepEqual(firebase.errors, []);
+});
+
+test("après « Continuer », la flèche mène toujours à la liste des matchs, et Retour en sort sans boucle", async () => {
+  const { firebase, id, paul } = await validatedByPaul();
+  const { page } = paul;
+  const url = () => page.evaluate(() => location.hash);
+  const list = `#/p/${id}/matchs`;
+  await page.goto(`${app.url}#/`);
+  await page.waitForSelector(".hero");
+  await pause(page);
+  await page.click(".plateau-link");
+  await page.waitForSelector(".matches");
+  const leaves = {
+    "adresse tapée": () => page.evaluate((id) => (location.hash = `#/p/${id}/classement`), id),
+    "bouton Retour": () => page.evaluate(() => history.back()),
+  };
+  for (const names of [["adresse tapée"], ["bouton Retour"], ["adresse tapée", "bouton Retour", "adresse tapée"]]) {
+    for (const reload of [false, true]) {
+      const label = `${names}${reload ? ", page rechargée" : ""}`;
+      await draft(page);
+      const scoring = await url();
+      for (const name of names) {
+        await leaves[name]();
+        await page.waitForSelector("#dialog[open]");
+        await answer(page, "stay");
+        await until(url, scoring, label);
+        await pause(page);
+        assert.equal(await shownScore(page), "2-3", label);
+      }
+      if (reload) await page.reload();
+      await page.click("#back");
+      if (!reload) await answer(page, "discard");
+      await page.waitForSelector(".matches");
+      assert.equal(await url(), list, label);
+      await pause(page);
+    }
+  }
+  await page.evaluate(() => history.back());
+  await page.waitForSelector(".hero");
+  // Ouverte par son lien, sans liste avant elle : la flèche y mène aussi, et n'en laisse qu'une.
+  await page.goto(`${app.url}${list}/${CORRECTED}/h1`);
+  await page.waitForSelector("#correct");
+  await pause(page);
+  await page.click("#back >> nth=0");
+  await page.waitForSelector(".matches");
+  await pause(page);
+  await page.evaluate(() => history.back());
+  await page.waitForSelector(".hero");
+  assert.equal(scoreOf(firebase, id), "2-1V");
+  assert.deepEqual(firebase.errors, []);
+});
+
+test("mi-temps modifiée ailleurs pendant une correction : elle est abandonnée, le message le dit, rien n'est écrasé", async () => {
+  const { firebase, id, paul } = await validatedByPaul();
+  const { page } = paul;
+  const path = `plateaux/${id}/scores/${CORRECTED}/h1`;
+  const validated = halfOf(firebase, id);
+  const { doneBy, ...open } = validated;
+  const closeToast = async () => {
+    await page.click(".toast button");
+    await page.waitForSelector(".toast", { state: "detached" });
+  };
+  // Un autre score ailleurs dans le plateau ne touche pas à la correction.
+  await draft(page);
+  firebase.write(`plateaux/${id}/scores/${CORRECTED}/h2/a`, 4);
+  await until(() => page.evaluate((id) => JSON.parse(localStorage.getItem(`plateau:${id}`)).scores["c0t1-c1t1"].h2.a, id), 4);
+  assert.equal(await shownScore(page), "2-3");
+  // Corrigée par l'organisateur.
+  firebase.write(path, { ...validated, a: 5, by: "Camille", doneBy: "Camille", uid: "u-camille", at: validated.at + 1 });
+  await page.waitForSelector(ABANDONED);
+  assert.equal(await shownScore(page), "5-1");
+  assert.equal(await page.locator(".step:visible").count(), 0);
+  await closeToast();
+  // Validation annulée, pendant que l'appli demande s'il faut enregistrer.
+  firebase.write(path, validated);
+  await until(() => shownScore(page), "2-1");
+  await pause(page);
+  await page.click("#correct");
+  await page.click("#step-b1");
+  await page.click("#back");
+  await page.waitForSelector("#dialog[open]");
+  firebase.write(path, { ...open, done: false, uid: "u-camille" });
+  await page.waitForSelector(ABANDONED);
+  assert.equal(await page.locator("#dialog[open]").count(), 0);
+  await page.waitForSelector("#validate");
+  assert.equal(await shownScore(page), "2-1");
+  assert.equal(scoreOf(firebase, id), "2-1");
+  // Modifiée juste avant l'écriture : la transaction refuse.
+  await closeToast();
+  firebase.write(path, validated);
+  await page.waitForSelector("#correct");
+  await pause(page);
+  await page.click("#correct");
+  await page.click("#step-b1");
+  await pause(page);
+  firebase.beforeNextScore = () => firebase.write(path, { ...validated, a: 7, at: validated.at + 2 });
+  await page.click("#save-correction");
+  await page.waitForSelector("text=la mi-temps a été modifiée sur un autre téléphone entre-temps");
+  assert.equal(scoreOf(firebase, id), "7-1V");
+  await until(() => shownScore(page), "7-1");
+  assert.deepEqual(firebase.errors, []);
+});
+
+test("correction hors ligne : enregistrée au retour du réseau, refusée si la mi-temps a changé entre-temps", async () => {
+  const { firebase, id, camille, paul, assertCurrent } = await validatedByPaul();
+  const { page } = paul;
+  const path = `plateaux/${id}/scores/${CORRECTED}/h1`;
+  const correctOffline = async (whileOffline) => {
+    await openHalf(page, `${CORRECTED}-h1`);
+    await setNetwork(page, false);
+    await page.click("#correct");
+    await page.click("#step-a1");
+    await pause(page);
+    await page.click("#save-correction");
+    await page.waitForSelector("#correct");
+    await page.click("#back >> nth=0");
+    await page.waitForSelector(".matches");
+    assert.equal(await queued(page), 1);
+    await assertCurrent(page);
+    whileOffline?.();
+    await setNetwork(page, true);
+    await until(() => queued(page), 0, "file vide");
+  };
+  await correctOffline();
+  assert.equal(scoreOf(firebase, id), "3-1V");
+  await until(() => cardScore(camille.page), "3-1");
+  await assertCurrent(camille.page);
+
+  // Validation annulée entre-temps.
+  const validated = halfOf(firebase, id);
+  const { doneBy, ...open } = validated;
+  await correctOffline(() => firebase.write(path, { ...open, done: false, uid: "u-camille" }));
+  await page.waitForSelector("text=la mi-temps a été modifiée sur un autre téléphone entre-temps");
+  assert.equal(scoreOf(firebase, id), "3-1");
+  await page.click(".toast button");
+
+  // Revalidée par un autre.
+  firebase.write(path, validated);
+  await page.waitForSelector(`${CARD}[data-state=done]`);
+  await correctOffline(() => firebase.write(path, { ...validated, uid: "u-nina", doneBy: "Nina" }));
+  await page.waitForSelector("text=mi-temps validée par Nina");
+  assert.deepEqual([scoreOf(firebase, id), halfOf(firebase, id).doneBy], ["3-1V", "Nina"]);
   assert.deepEqual(firebase.errors, []);
 });
 
@@ -1396,6 +1894,15 @@ const keyBoxes = (page) =>
       const { x, y, width, height } = step.getBoundingClientRect();
       return `${step.id} ${[x, y, width, height].map((value) => value.toFixed(1)).join(" ")}`;
     }),
+  );
+
+// Textes qui dépassent de leur élément ou sortent de l'écran.
+const overflowing = (page, selector) =>
+  page.locator(selector).evaluateAll((all) =>
+    all
+      .filter((element) => element.offsetParent && !element.closest(".visually-hidden"))
+      .filter((element) => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== "inline")
+      .map((element) => element.id || element.className || element.textContent),
   );
 
 for (const viewport of [...SIZES, LANDSCAPE]) {
@@ -1441,11 +1948,39 @@ for (const viewport of [...SIZES, LANDSCAPE]) {
     // Validée puis rouverte ailleurs : les touches disparaissent, puis reviennent à leur place.
     const half = firebase.get(`plateaux/${id}/scores/${match}/h1`);
     firebase.write(`plateaux/${id}/scores/${match}/h1`, { ...half, done: true, doneBy: "Paul" });
-    await page.waitForSelector("#reopen");
+    await page.waitForSelector("#correct");
     assert.equal(await page.locator(".step:visible").count(), 0);
     firebase.write(`plateaux/${id}/scores/${match}/h1`, half);
     await page.waitForSelector("#validate");
     await assertStill("rouverte sur un autre téléphone");
+
+    // Correction par l'organisateur : les touches reviennent exactement là où elles étaient.
+    firebase.write(`plateaux/${id}/scores/${match}/h1`, { ...half, done: true, doneBy: "W".repeat(20) });
+    for (const visit of ["première", "seconde"]) {
+      await page.click("#correct");
+      await page.waitForSelector("text=Correction non enregistrée");
+      assert.equal(await textOf(page, ".author"), "Score validé : 12 – 99");
+      assert.equal(await page.locator(".step:visible").count(), 4);
+      await assertStill(`${visit} correction`);
+      await assertFits(page);
+      assert.deepEqual(await overflowing(page, ".scoring-head *, .actionbar *"), []);
+      await page.click("#step-a-1");
+      assert.equal(await page.locator(".score").first().innerText(), "11");
+      await page.waitForTimeout(250); // fin du rebond
+      await assertStill(`${visit} correction, un essai retiré`);
+      assert.ok(await page.locator("#step-b1").isDisabled()); // 99 au plus
+      await pause(page);
+      await page.click("#cancel-correction");
+      await page.waitForSelector("#correct");
+      assert.equal(await page.locator(".step:visible").count(), 0);
+      await pause(page);
+    }
+    // Validation annulée ailleurs pendant la correction : les touches de la saisie sont à la même place.
+    await page.click("#correct");
+    await page.click("#step-a-1");
+    firebase.write(`plateaux/${id}/scores/${match}/h1`, half);
+    await page.waitForSelector("#validate");
+    await assertStill("validation annulée ailleurs pendant la correction");
 
     // Mi-temps retirée : plus aucune touche, donc rien à déplacer.
     const config = firebase.get(`plateaux/${id}/config`);
@@ -1530,5 +2065,440 @@ test("finitions : pas de défilement une fois tout validé, noms et totaux entie
     await page.context().close();
   }
 });
+
+// --- Match sec, et demi-match des plateaux mixtes ---
+
+const HALF_WORDS = /mi-temps|série|ne compte pas|Ne comptent pas/;
+const mainText = (page) => page.locator("#screen").evaluate((main) => main.textContent.replace(/\s+/g, " "));
+
+for (const viewport of SIZES) {
+  const size = `${viewport.width}x${viewport.height}`;
+
+  test(`mise en place : aller-retour ou match sec, ${size}`, async () => {
+    const page = await newPhone({ viewport });
+    await fillSetup(page);
+    const pressed = () => page.locator("#format-match-sec").getAttribute("aria-pressed");
+    assert.equal(await pressed(), "false");
+    await page.selectOption("#half-minutes", "10");
+    await assertFits(page);
+    await page.locator("#format-match-sec").scrollIntoViewIfNeeded();
+    await shot(page, `format-aller-retour-${size}`);
+    assert.equal(await page.locator("#preview .match:not(.match-free)").count(), 14);
+    await page.click("#adjust-summary");
+    await page.click("#mode-c0t2-c1t2-off");
+
+    await page.click("#format-match-sec");
+    assert.equal(await pressed(), "true");
+    assert.equal(await page.locator("#preview .match:not(.match-free)").count(), 7, "la rencontre supprimée le reste");
+    assert.doesNotMatch(await page.innerText("#preview"), HALF_WORDS);
+    assert.match(await page.innerText("#duration"), /\(4 rotations de 10 min/);
+    assert.match(await textOf(page, "label:has(#half-minutes)"), /^Durée d’un match/);
+    assert.doesNotMatch(await page.innerText("#adjust"), /mixte|demi-match|Complet|mi-temps/);
+    assert.deepEqual(await rowsOf(page, ".fixture:first-child .segmented button"), ["Jouée", "Supprimée"]);
+    await assertFits(page);
+    await page.locator("#format-match-sec").scrollIntoViewIfNeeded();
+    await shot(page, `format-match-sec-${size}`);
+    await shot(page, `format-match-sec-entier-${size}`, true);
+
+    await page.click("#format-aller-retour");
+    assert.equal(await page.locator("#preview .match-half").count(), 2, "la paire de demies revient");
+    assert.equal(await page.getAttribute("#mode-c0t2-c1t2-off", "aria-pressed"), "true");
+    assert.equal(await page.locator(".actionbar [role=status]").count(), 0);
+
+    // Un « Complet » choisi à la main en aller-retour ne survit pas au match sec, et c'est dit.
+    await page.click("#mode-c2t1-c0t2-full");
+    await page.click("#format-match-sec");
+    assert.match(await page.innerText(".actionbar"), /passée en « Complet »/);
+
+    // Tout supprimer ne change pas de format ; les équipes ajoutées non plus.
+    for (const { id } of await page.locator(".fixture [id$=-off]").evaluateAll((all) => all.map(({ id }) => ({ id })))) await page.click(`#${id}`);
+    assert.equal(await pressed(), "true");
+    assert.match(await page.innerText("#setup-error"), /Gardez au moins une rencontre/);
+    assert.equal(await textOf(page, "#preview"), "Ordre des rencontres Aucun match à jouer.");
+    await page.locator("#preview").scrollIntoViewIfNeeded();
+    await shot(page, `match-sec-tout-supprime-${size}`);
+    await page.click("#teams-2-2");
+    assert.equal(await pressed(), "true");
+    assert.equal(await page.locator(".fixture [id$=-full]").count(), 0);
+    await page.click("#format-aller-retour");
+    assert.equal(await pressed(), "false", "le choix du format répond même quand tout est supprimé");
+    await page.click("#mode-c0t1-c1t1-full");
+
+    // Tout réduit à une mi-temps à la main : match sec, et « Aller-retour » rend la proposition.
+    await page.click("#reset");
+    const last = await page.locator(".fixture").count();
+    for (const { id } of await page.locator(".fixture [id$=-half]").evaluateAll((all) => all.map(({ id }) => ({ id })))) await page.click(`#${id}`);
+    assert.equal(await pressed(), "true");
+    assert.equal(await page.locator(".fixture [id$=-full]").count(), 0);
+    await page.click("#format-aller-retour");
+    assert.equal(await page.locator(".fixture [id$=-full][aria-pressed=true]").count(), last);
+    assert.equal(await page.locator("#reset").count(), 0, "rien d'ajusté");
+
+    // Une équipe par club : pas de classement général, donc pas de demi-match.
+    for (const club of [0, 1, 2]) await page.click(`#teams-${club}-1`);
+    await page.click("#mode-c0t1-c1t1-half");
+    assert.doesNotMatch(await page.innerText("#adjust"), /demi-match/);
+    await page.context().close();
+  });
+
+  test(`match sec, 2+2+1 : de la mise en place au récapitulatif, ${size}`, async () => {
+    const page = await newPhone({ viewport, permissions: ["clipboard-read", "clipboard-write"] });
+    await fillSetup(page);
+    await page.click("#format-match-sec");
+    await launchPlateau(page, "Camille");
+    assert.equal(await page.locator(".match-link").count(), 8);
+    assert.match(await mainText(page), /0 match validé sur 8/);
+    await openHalf(page, "c0t1-c1t1-h1");
+    assert.equal(await page.innerText(".scoring-head h1"), "Match");
+    await page.click("#back >> nth=0");
+    await page.waitForSelector(".matches");
+    await enterScore(page, "c0t1-c1t1-h1", 2, 1);
+    await openHalf(page, "c2t1-c0t2-h1");
+    await page.click("#step-a1");
+    await page.click("#back >> nth=0");
+    await page.waitForSelector(".matches");
+    await pause(page);
+    assert.match(await mainText(page), /1 match validé sur 8/);
+    assert.doesNotMatch(await mainText(page), HALF_WORDS);
+    await assertFits(page);
+    await shot(page, `matchs-match-sec-3-clubs-${size}`);
+    await shot(page, `matchs-match-sec-3-clubs-entier-${size}`, true);
+
+    await tab(page, "classement");
+    await page.waitForSelector(".standings");
+    assert.deepEqual((await rowsOf(page, "[data-scope=firsts] tbody tr")).slice(0, 2), ["1 Noisy-le-Grand 1 3 1 1 0 0 2 1 +1", "2 Neuilly 1 0 1 0 0 1 1 2 −1"]);
+    assert.doesNotMatch(await mainText(page), HALF_WORDS);
+    await tab(page, "resultats");
+    await page.waitForSelector(".results");
+    assert.doesNotMatch(await mainText(page), HALF_WORDS);
+    assert.deepEqual(await page.locator(".sheet-halves").allInnerTexts(), ["1–0"], "seulement le match en cours");
+    await pause(page);
+    await page.click("#copy-recap");
+    await page.waitForSelector("text=Récapitulatif copié");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(copied, /Noisy-le-Grand 1 – Neuilly 1 : 2-1\n/);
+    assert.doesNotMatch(copied, HALF_WORDS);
+    await page.context().close();
+  });
+
+  test(`match sec : saisie, correction, questions, messages et liste sans « mi-temps », ${size}`, async () => {
+    const firebase = createFakeFirebase(browser);
+    const [camille, paul, nina] = await Promise.all(["camille", "paul", "nina"].map((name) => firebase.phone(name, { viewport })));
+    const { page } = paul;
+    await fillSetup(camille.page);
+    await camille.page.click("#format-match-sec");
+    await launchPlateau(camille.page, "Camille");
+    const id = idOf(camille.page);
+    await join(page, id, "Paul");
+    await join(nina.page, id, "Nina");
+    // Tout le texte de la page, question ouverte et messages compris.
+    const assertWords = async (target, ...expected) => {
+      const text = await target.evaluate(() => ["#screen", "#dialog", "#toasts"].map((part) => document.querySelector(part).textContent).join(" ").replace(/\s+/g, " "));
+      assert.doesNotMatch(text, /mi-temps|Validée|la corriger/i);
+      for (const words of expected) assert.ok(text.includes(words), `« ${words} » dans : ${text}`);
+    };
+    await openHalf(page, `${CORRECTED}-h1`);
+    await page.click("#step-a1");
+    await page.waitForSelector("text=Saisi par");
+    await page.waitForTimeout(250);
+    await assertWords(page, "Valider le match", "En cours");
+    await shot(page, `match-sec-saisie-${size}`);
+    await page.click("#validate");
+    await page.waitForSelector("#correct");
+    await assertWords(page, "Validé", "Validé par Paul");
+    await until(() => scoreOf(firebase, id), "1-0V");
+    await openHalf(nina.page, `${CORRECTED}-h1`);
+    await assertWords(nina.page, "Validé par Paul. Seuls Paul et l’organisateur peuvent le corriger.");
+    await pause(page);
+    await page.click("#correct");
+    await page.click("#step-b1");
+    await pause(page);
+    await assertWords(page, "Correction non enregistrée", "Score validé : 1 – 0");
+    await shot(page, `match-sec-correction-${size}`);
+    await page.click("#back");
+    await pause(page);
+    await assertWords(page, "Merci de valider ou d’annuler votre correction.");
+    await shot(page, `match-sec-quitter-${size}`);
+    await answer(page, "stay");
+    await pause(page);
+    await page.click("#cancel-validation");
+    await assertWords(page, "Le match repassera « en cours » et ne comptera plus au classement tant qu’il n’est pas validé de nouveau.");
+    // Modifié ailleurs pendant la question, puis juste avant l'écriture.
+    const path = `plateaux/${id}/scores/${CORRECTED}/h1`;
+    const half = halfOf(firebase, id);
+    firebase.write(path, { ...half, a: 4 });
+    await page.waitForSelector(ABANDONED);
+    await assertWords(page);
+    await page.click(".toast button");
+    await pause(page);
+    await page.click("#correct");
+    await page.click("#step-b1");
+    await pause(page);
+    firebase.beforeNextScore = () => firebase.write(path, half);
+    await page.click("#save-correction");
+    await page.waitForSelector("text=le match a été modifié sur un autre téléphone entre-temps");
+    await assertWords(page);
+    await page.click(".toast button");
+    await page.click("#back >> nth=0");
+    await page.waitForSelector(".matches");
+    await assertWords(page, "1 match validé sur 8", "Validé");
+    // Retiré pendant une correction.
+    await openHalf(page, `${CORRECTED}-h1`);
+    await page.click("#correct");
+    await page.click("#step-b1");
+    const { fixtures } = firebase.get(`plateaux/${id}/config`);
+    firebase.write(`plateaux/${id}/config/fixtures`, fixtures.map((fixture) => (fixture.id === CORRECTED ? { ...fixture, mode: "off" } : fixture)));
+    await page.waitForSelector("text=Match retiré");
+    await assertWords(page, "ce match ne se joue plus", "L’organisateur a retiré ce match du plateau, votre correction a été abandonnée.");
+    assert.deepEqual(firebase.errors, []);
+  });
+
+  test(`match sec, 5 clubs à 2 équipes : 40 rencontres, ${size}`, async () => {
+    const page = await newPhone({ viewport });
+    await openSavedPlateau(page, { teams: [2, 2, 2, 2, 2], names: ["Neuilly", "Champs", "Torcy", "Meaux"], matchSec: true });
+    await assertFits(page);
+    assert.deepEqual(await cutNames(page), []);
+    await tab(page, "matchs");
+    await page.waitForSelector(".matches");
+    assert.equal(await page.locator(".match-link").count(), 40);
+    assert.equal(await page.locator(".rotation").count(), 20);
+    await assertFits(page);
+    await shot(page, `matchs-match-sec-5-clubs-${size}`);
+    await tab(page, "classement");
+    await page.waitForSelector(".standings");
+    await assertFits(page);
+    await assertColumns(page);
+    await page.context().close();
+  });
+
+  test(`plateau mixte tout joué : « 2,5 » tient dans le classement, ${size}`, async () => {
+    const page = await newPhone({ viewport });
+    await openSavedPlateau(page, { teams: [2, 2, 1], finished: true });
+    await tab(page, "classement");
+    await page.waitForSelector(".standings");
+    const played = page.locator("[data-scope=all] tbody tr td:nth-child(5)");
+    assert.deepEqual((await played.allInnerTexts()).sort(), ["2,5", "2,5", "3", "3", "3"]);
+    assert.match(await page.innerText(".rules"), /Une rencontre d’une seule mi-temps compte pour un demi-match\./);
+    await assertFits(page);
+    await assertColumns(page);
+    assert.deepEqual(await cutNames(page), []);
+    await shot(page, `classement-mixte-${size}`, true);
+
+    await openSavedPlateau(page, { teams: [2, 2, 1], finished: true, matchSec: true });
+    await assertFits(page);
+    assert.doesNotMatch(await mainText(page), HALF_WORDS);
+    assert.match(await page.locator(".sheet .visually-hidden").first().innerText(), /^Match 1, terminé : Noisy-le-Grand 1, 0 essai ; Neuilly 1, 0 essai\.$/);
+    await shot(page, `resultats-match-sec-${size}`, true);
+    await tab(page, "classement");
+    await page.waitForSelector(".standings");
+    await assertColumns(page);
+    assert.doesNotMatch(await mainText(page), HALF_WORDS);
+    await shot(page, `classement-match-sec-${size}`, true);
+    await page.context().close();
+  });
+}
+
+test("changer de format avec des scores : la confirmation dit ce qui est gardé et ce qui est à ressaisir, et tout revient", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await createPlateau(page);
+  await enterScore(page, "c0t1-c1t1-h1", 2, 1);
+  await enterScore(page, "c0t1-c1t1-h2", 1, 1);
+  await enterScore(page, "c2t1-c1t2-h2", 3, 0); // la demie de 2e série
+  const id = idOf(page);
+  const change = async (name, actions, expected, unexpected = /$^/) => {
+    await page.goto(`${app.url}#/p/${id}/setup`);
+    await page.waitForSelector("#setup");
+    await pause(page);
+    await actions();
+    await page.click("[type=submit]");
+    await page.waitForSelector("#dialog[open]");
+    const text = await textOf(page, "#dialog");
+    for (const part of expected) assert.ok(text.includes(part), `${part} / ${text}`);
+    assert.doesNotMatch(text, unexpected);
+    await shot(page, `changer-de-format-${name}-360x600`);
+    await answer(page, "confirm");
+    await page.waitForSelector(".matches");
+  };
+  const toFormat = (format) => () => page.click(`#format-${format}`);
+  await change(
+    "match-sec",
+    toFormat("match-sec"),
+    [
+      "le score de la 1re mi-temps devient celui du match, sauf pour le match ci-dessous.",
+      "Champs – Neuilly 2 : score à ressaisir 3 – 0",
+      "Rien n’est effacé : 2 scores ne comptent plus mais restent enregistrés, et reviendront si vous reprenez le format précédent.",
+    ],
+    /sont conservés|effacés/,
+  );
+  assert.match(await mainText(page), /1 match validé sur 8/);
+  await page.goto(`${app.url}#/p/${id}/setup`);
+  await page.waitForSelector("#setup");
+  assert.equal(await page.getAttribute("#format-match-sec", "aria-pressed"), "true", "le format se lit dans les rencontres");
+  await page.goto(`${app.url}#/p/${id}/matchs`);
+  await page.waitForSelector(".matches");
+  await enterScore(page, "c0t2-c1t2-h1", 2, 0);
+
+  // Un club de plus : les matchs joués ne changent ni de période ni de score.
+  await change(
+    "club-ajoute",
+    async () => {
+      await page.click("#add-club");
+      await pause(page);
+      await page.fill("#name-3", "Torcy");
+    },
+    ["Les scores déjà saisis sont conservés"],
+    /ressaisir|ne compte|mi-temps/,
+  );
+  assert.match(await mainText(page), /2 matchs validés sur 13/);
+  assert.doesNotMatch(await mainText(page), HALF_WORDS);
+
+  await change(
+    "aller-retour",
+    toFormat("aller-retour"),
+    ["le score du match devient celui de la 1re mi-temps.", "2 scores de mi-temps déjà enregistrés reviennent.", "1 match terminé ne comptera de nouveau au classement qu’une fois ses deux mi-temps validées."],
+    /ressaisir/,
+  );
+  assert.match(await mainText(page), /4 mi-temps validées sur 26/, "les 2es mi-temps sont revenues");
+});
+
+// Ouvre la mise en place du plateau de la page, la change, et rend le texte de la confirmation.
+async function askChange(page, act) {
+  await page.goto(`${app.url}#/p/${idOf(page)}/setup`);
+  await page.waitForSelector("#setup");
+  await pause(page);
+  await act();
+  await page.click("[type=submit]");
+  await page.waitForSelector("#dialog[open]");
+  return textOf(page, "#dialog");
+}
+
+async function confirmChange(page) {
+  await answer(page, "confirm");
+  await page.waitForSelector(".matches");
+}
+
+test("aller-retour, matchs joués réduits à une mi-temps : la confirmation s'accorde, au singulier et au pluriel", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await createPlateau(page);
+  for (const id of ["c0t1-c1t1", "c0t2-c1t2"]) for (const half of ["h1", "h2"]) await enterScore(page, `${id}-${half}`, 1, 0);
+  const toHalf = async (id) => {
+    if (!(await page.locator("#adjust details[open]").count())) await page.click("#adjust-summary");
+    await page.click(`#mode-${id}-half`);
+  };
+  const one = await askChange(page, () => toHalf("c0t1-c1t1"));
+  assert.ok(one.includes("Rien n’est effacé : 1 score ne compte plus mais reste enregistré, et reviendra si vous rétablissez sa mi-temps."), one);
+  assert.doesNotMatch(one, /format|match sec|conservés/);
+  await shot(page, "confirmation-une-mi-temps-360x600");
+  await answer(page, "cancel");
+  await page.click("#mode-c0t2-c1t2-half");
+  await page.click("[type=submit]");
+  await page.waitForSelector("#dialog[open]");
+  const two = await textOf(page, "#dialog");
+  assert.ok(two.includes("Rien n’est effacé : 2 scores ne comptent plus mais restent enregistrés, et reviendront si vous rétablissez leurs mi-temps."), two);
+  await confirmChange(page);
+});
+
+test("match ressaisi en match sec, puis retour à l'aller-retour : la confirmation dit quel score comptera", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await createPlateau(page);
+  await enterScore(page, "c2t1-c1t2-h2", 1, 2);
+  await askChange(page, () => page.click("#format-match-sec"));
+  await confirmChange(page);
+  await enterScore(page, "c2t1-c1t2-h1", 0, 1);
+  const back = await askChange(page, () => page.click("#format-aller-retour"));
+  assert.ok(back.includes("le score du match devient celui de la 1re mi-temps, sauf pour le match ci-dessous."), back);
+  assert.ok(back.includes("Champs – Neuilly 2 : le score de la 2e mi-temps (1 – 2) comptera de nouveau celui saisi en match sec (0 – 1) ne comptera plus"), back);
+  assert.ok(back.includes("1 score ne compte plus mais reste enregistré"), back);
+  await shot(page, "confirmation-score-remplace-360x600");
+  await confirmChange(page);
+  const shown = async (half) => (await page.locator(`#match-c2t1-c1t2-${half} .team-score`).allInnerTexts()).join("-");
+  assert.equal(await shown("h2"), "1-2");
+  assert.equal(await page.locator("#match-c2t1-c1t2-h1").count(), 0);
+  // Et dans l'autre sens : le score saisi en match sec reprend sa place.
+  const again = await askChange(page, () => page.click("#format-match-sec"));
+  assert.ok(again.includes("Champs – Neuilly 2 : le score saisi auparavant (0 – 1) comptera de nouveau celui de la 2e mi-temps (1 – 2) ne comptera plus"), again);
+  await confirmChange(page);
+  assert.equal(await shown("h1"), "0-1");
+  await page.context().close();
+});
+
+// N gagne tout : trois matchs complets et une demie, 10,5 points.
+for (const [name, tries] of [["10,5 points", 3], ["plus de cent essais", 60]]) {
+  test(`classement serré : ${name}, rien ne se touche`, async () => {
+    const page = await newPhone({ viewport: SIZES[1] });
+    await openSavedPlateau(page, { teams: [2, 2, 1, 1], names: ["Neuilly", "Champs", "Torcy"], finished: true });
+    await page.evaluate((count) => {
+      const plateau = JSON.parse(localStorage.getItem("plateau:p1"));
+      const first = "c0t1";
+      for (const fixture of plateau.config.fixtures) {
+        if ([fixture.a, fixture.b].includes(first) && [fixture.a, fixture.b].includes("c1t2")) fixture.mode = "half1";
+        const half = plateau.scores[fixture.id].h1;
+        const beaten = [fixture.a, fixture.b].includes(first) ? Math.floor(count / 4) : count - 1; // une différence à trois chiffres aussi
+        const score = { ...half, a: fixture.b === first ? beaten : count, b: fixture.b === first ? count : beaten };
+        plateau.scores[fixture.id] = { h1: score, ...(fixture.mode === "full" && { h2: score }) };
+      }
+      localStorage.setItem("plateau:p1", JSON.stringify(plateau));
+    }, tries);
+    await page.reload();
+    await page.waitForSelector(".results");
+    await tab(page, "classement");
+    await page.waitForSelector(".standings");
+    assert.match((await rowsOf(page, "[data-scope=all] tbody tr"))[0], /^1 Noisy-le-Grand 1 3,00 10,5 3,5 3,5 0 0 /);
+    for (const viewport of [SIZES[1], { width: 375, height: 667 }, SIZES[0]]) {
+      await page.setViewportSize(viewport);
+      await assertColumns(page);
+      assert.deepEqual(await cutNames(page), [], `noms entiers, ${viewport.width} px`);
+      await shot(page, `classement-${tries > 50 ? "cent-essais" : "dix-et-demi"}-${viewport.width}`, true);
+    }
+    await tab(page, "resultats");
+    await page.waitForSelector(".results");
+    await page.emulateMedia({ media: "print" });
+    await page.setViewportSize({ width: 710, height: 1000 });
+    await assertColumns(page, ".print-standings table");
+    await page.context().close();
+  });
+}
+
+test("match sec, 5 clubs à 2 équipes : aperçu et durée estimée de la mise en place", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await fillSetup(page);
+  await page.click("#teams-2-2");
+  for (const [index, name] of [[3, "Torcy"], [4, "Meaux"]]) {
+    await page.click("#add-club");
+    await pause(page);
+    await page.fill(`#name-${index}`, name);
+    await page.click(`#teams-${index}-2`);
+  }
+  await page.click("#format-match-sec");
+  await page.selectOption("#half-minutes", "10");
+  assert.match(await page.innerText("#duration"), /environ 4 h 17 à 4 h 55 \(20 rotations de 10 min/);
+  assert.equal(await page.innerText(".rotation-count"), "20 rotations");
+  assert.doesNotMatch(await page.innerText("#preview"), HALF_WORDS);
+  await assertFits(page);
+  await page.locator("#duration").evaluate((element) => element.scrollIntoView({ block: "start" }));
+  await page.evaluate(() => window.scrollBy(0, -80));
+  await shot(page, "mise-en-place-5-clubs-duree-360x600");
+  await page.locator("#preview").evaluate((element) => element.scrollIntoView({ block: "start" }));
+  await shot(page, "mise-en-place-5-clubs-apercu-360x600");
+});
+
+for (const [name, options, pages] of [
+  ["mixte-3-clubs", { teams: [2, 2, 1], finished: true }, 1],
+  ["match-sec-3-clubs", { teams: [2, 2, 1], finished: true, matchSec: true }, 1],
+  ["match-sec-5-clubs", { teams: [2, 2, 2, 2, 2], names: ["Neuilly", "Champs", "Torcy", "Meaux"], finished: true, matchSec: true }, 2],
+]) {
+  test(`impression ${name}`, async () => {
+    const page = await newPhone({ viewport: SIZES[0] });
+    await openSavedPlateau(page, options);
+    await page.emulateMedia({ media: "print" });
+    if (options.matchSec) assert.doesNotMatch(await page.innerText("#screen"), HALF_WORDS);
+    else assert.match(await page.innerText(".print-only"), /2,5/);
+    await page.setViewportSize({ width: 710, height: 1000 }); // largeur utile d'une feuille A4
+    await assertColumns(page, ".print-standings table");
+    const pdf = await page.pdf({ preferCSSPageSize: true, ...(process.env.SHOTS && { path: `${process.env.SHOTS}${name}.pdf` }) });
+    assert.equal(pageCount(pdf), pages);
+    await page.context().close();
+  });
+}
 
 test("aucune erreur JavaScript pendant ces parcours", () => assert.deepEqual(errors, []));

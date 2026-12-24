@@ -1756,6 +1756,30 @@ main:has(.scoring) {
   font-weight: 700;
 }
 
+/* Correction : l'en-tête passe à l'or, sans changer de hauteur. */
+[data-correcting] .scoring-head {
+  background: var(--gold-light);
+  color: var(--navy-dark);
+}
+
+[data-correcting] .scoring-head .hint {
+  color: inherit;
+  font-weight: 700;
+  font-stretch: var(--narrow);
+}
+
+[data-correcting] .scoring-head :focus-visible {
+  outline-color: var(--navy);
+}
+
+.scoring-head .text-button {
+  width: min-content;
+  min-width: 96px;
+  font-size: 0.9375rem;
+  line-height: 1.2;
+  text-align: right;
+}
+
 .back {
   display: grid;
   place-items: center;
@@ -1904,6 +1928,12 @@ main:has(.scoring) {
 .author {
   padding-top: 12px;
   font-size: 0.9375rem;
+}
+
+[data-correcting] .author {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: calc(0.9375rem * 1.45); /* même hauteur de ligne qu'en saisie : les touches ne bougent pas */
 }
 
 .author:not([data-done]) {
@@ -2210,6 +2240,94 @@ main:has(.scoring) {
 
   .standing [data-scope] .col-1 {
     width: 0.875rem;
+  }
+}
+
+/* Des demi-matchs : « 2,5 » demande plus de place que « 2 ». Elle vient du rang, des essais et d'une police plus étroite. */
+@media screen and (max-width: 739px) {
+  .standing [data-halves] tbody td:not(.key) {
+    font-stretch: 66%;
+  }
+
+  .standing [data-halves] .col-rank {
+    width: 1.25rem;
+  }
+
+  .standing [data-halves][data-scope] .col-1 {
+    width: 1.375rem;
+  }
+
+  .standing [data-halves] .col-2 {
+    width: 1.25rem;
+  }
+
+  .standing [data-halves] .col-average + .col-2 {
+    width: 1.625rem;
+  }
+
+  .standing [data-halves][data-scope] .col-diff {
+    width: 1.875rem;
+  }
+}
+
+@media screen and (max-width: 389px) {
+  .standing [data-halves] tbody td:not(.key) {
+    font-size: 0.875rem;
+    font-stretch: 62%;
+  }
+
+  .standing [data-halves] .col-rank {
+    width: 1.0625rem;
+  }
+
+  .standing [data-halves][data-scope] .col-1 {
+    width: 1.25rem;
+  }
+
+  .standing [data-halves] .col-2 {
+    width: 1.125rem;
+  }
+
+  .standing [data-halves] .col-average + .col-2 {
+    width: 1.5rem;
+  }
+
+  .standing [data-halves][data-scope] .col-diff {
+    width: 1.75rem;
+  }
+}
+
+/* Cent essais et plus : les essais et la différence gardent leur écart, le nom et les autres colonnes se resserrent. */
+@media screen and (max-width: 739px) {
+  .standing [data-hundreds] tbody td:not(.key) {
+    font-stretch: 62%;
+  }
+
+  .standing table[data-hundreds][data-scope] :is(.col-1, .col-2) + .col-2 {
+    width: 1.625rem;
+  }
+
+  .standing table[data-hundreds][data-scope] .col-diff {
+    width: 2.25rem;
+  }
+
+  .standing table[data-hundreds][data-scope="firsts"] .col-rank + col + col {
+    width: 1.75rem;
+  }
+
+  .standing [data-hundreds] .standing-team {
+    font-stretch: 62%;
+  }
+}
+
+/* « Équipes 1 » a la forme en plus ; avec des demi-matchs, les chiffres sont déjà plus petits. */
+@media screen and (max-width: 389px) {
+  .standing table[data-hundreds]:is([data-halves], [data-scope="firsts"])[data-scope] :is(.col-1, .col-2) + .col-2 {
+    width: 1.5rem;
+  }
+
+  .standing table[data-hundreds]:is([data-halves], [data-scope="firsts"])[data-scope] .col-diff {
+    width: 2.125rem;
   }
 }
 
@@ -2800,6 +2918,39 @@ main:has(.scoring) {
 
   .standing .col-diff {
     width: 1.875rem;
+  }
+
+  /* « 2,5 » : le tableau général prend un peu de largeur à celui des équipes 1. */
+  .print-standings:has([data-halves]) {
+    grid-template-columns: minmax(0, 10fr) minmax(0, 11.5fr);
+  }
+
+  .standing [data-halves] tbody td:not(.key) {
+    font-stretch: 66%;
+  }
+
+  .standing [data-halves] .col-1 {
+    width: 1.5rem;
+  }
+
+  .standing [data-halves] .col-average + .col-2 {
+    width: 1.75rem;
+  }
+
+  .standing [data-hundreds] tbody td:not(.key) {
+    font-stretch: 62%;
+  }
+
+  .standing table[data-hundreds] :is(.col-1, .col-2) + .col-2 {
+    width: 1.625rem;
+  }
+
+  .standing [data-hundreds] .col-diff {
+    width: 2.25rem;
+  }
+
+  .standing [data-hundreds] .standing-team {
+    font-stretch: 64%;
   }
 
   /* Rien à toucher sur le papier : un nom long y passe à la ligne plutôt que d'être coupé. */

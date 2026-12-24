@@ -5,7 +5,7 @@
 // visite suivante, efface l'ancienne et la page propose de recharger. Après une modification à la
 // main, sans Node, mettre n'importe quelle autre valeur suffit.
 
-const VERSION = "4363f3795c67";
+const VERSION = "6bd012da07c9";
 
 const PREFIX = "plateaux-u10-";
 const CACHE = PREFIX + VERSION;

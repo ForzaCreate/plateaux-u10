@@ -3,7 +3,7 @@
 
 import { app, refresh } from "../app.js";
 import { buildTeams } from "../fixtures.js";
-import { countsForFirsts, matchResult } from "../standings.js";
+import { countsForFirsts, isMatchSec, matchResult } from "../standings.js";
 import {
   escapeHtml as esc,
   fileName,
@@ -30,17 +30,19 @@ export function renderResults(plateau) {
   const fixtures = playOrder(config);
   const done = fixtures.filter((fixture) => matchResult(fixture, scores)).length;
   const single = teams.every((team) => team.isFirst);
+  const matchSec = isMatchSec(config.fixtures);
+  const rule = matchSec ? "Un match compte une fois son score validé." : "Le total d’un match s’affiche une fois ses mi-temps validées.";
   return `
     <section class="page results">
       ${renderPrintHead(plateau)}
       <div class="page-head results-head">
         <h1>Résultats</h1>
         ${plateauTitle(plateau)}
-        <p class="hint">${matchProgress(done, fixtures.length)}.${done < fixtures.length ? " Le total d’un match s’affiche une fois ses mi-temps validées." : ""}</p>
+        <p class="hint">${matchProgress(done, fixtures.length)}.${done < fixtures.length ? ` ${rule}` : ""}</p>
       </div>
       ${renderSave()}
       <ol class="sheets" role="list">
-        ${fixtures.map((fixture, index) => renderSheet({ fixture, index, teams, scores, single })).join("")}
+        ${fixtures.map((fixture, index) => renderSheet({ fixture, index, teams, scores, single, matchSec })).join("")}
       </ol>
     </section>`;
 }
@@ -103,31 +105,33 @@ function restoreTitle() {
   document.title = APP_TITLE;
 }
 
-// Une ligne par match, comme dans la presse : le total entre les deux équipes, les mi-temps dessous.
-function renderSheet({ fixture, index, teams, scores, single }) {
+// Une ligne par match, comme dans la presse : le total entre les deux équipes, les mi-temps dessous. En match
+// sec, un seul score : dessous, seulement celui d'un match en cours.
+function renderSheet({ fixture, index, teams, scores, single, matchSec }) {
   const [a, b] = teamsOf(fixture, teams);
   const total = matchResult(fixture, scores);
   const outcome = (side, other) => (total && total[side] > total[other] ? "won" : "");
   const team = (row, side, other) => `<span class="sheet-team" data-side="${side}" data-outcome="${outcome(side, other)}">${teamBar(row)}</span>`;
-  const notes = [halfNote(fixture)];
-  if (!countsForFirsts(fixture, teams)) notes.push(`<span>ne compte pas au classement${single ? "" : " des équipes 1"}</span>`);
+  const notes = [halfNote(fixture, matchSec)];
+  if (!matchSec && !countsForFirsts(fixture, teams)) notes.push(`<span>ne compte pas au classement${single ? "" : " des équipes 1"}</span>`);
   const note = notes.filter(Boolean).join(`<span class="visually-hidden">, </span>`);
+  const halves = matchSec ? renderLive(fixture, scores) : renderHalves(fixture, scores, total);
   return `
     <li class="sheet">
-      <p class="visually-hidden">${spokenResult({ fixture, index, a, b, total, scores })}</p>
+      <p class="visually-hidden">${spokenResult({ fixture, index, a, b, total, scores, matchSec })}</p>
       <p class="sheet-number" aria-hidden="true">Match ${index + 1}</p>
       <div class="sheet-line" aria-hidden="true">
         ${team(a, "a", "b")}
         ${total ? renderTotal(total) : renderPending(fixture, scores)}
         ${team(b, "b", "a")}
       </div>
-      <p class="sheet-halves" aria-hidden="true">${renderHalves(fixture, scores, total)}</p>
+      ${halves ? `<p class="sheet-halves" aria-hidden="true">${halves}</p>` : ""}
       ${note ? `<p class="sheet-notes">${note}</p>` : ""}
     </li>`;
 }
 
 // La même ligne dite par un lecteur d'écran : à l'œil, la place du score suffit à dire à qui il est.
-function spokenResult({ fixture, index, a, b, total, scores }) {
+function spokenResult({ fixture, index, a, b, total, scores, matchSec }) {
   const [first, second] = [a, b].map((team) => esc(team.name));
   const tries = (count) => `${esc(count)} ${count > 1 ? "essais" : "essai"}`;
   const state = total ? "terminé" : PENDING[pendingState(fixture, scores)].toLowerCase();
@@ -135,9 +139,10 @@ function spokenResult({ fixture, index, a, b, total, scores }) {
   const halves = HALVES.filter(([key]) => isPlayed(fixture, key)).map(([key, name]) => {
     const half = scores[fixture.id]?.[key];
     const score = half ? `${esc(half.a)} à ${esc(half.b)}${half.done ? "" : ", en cours"}` : "à jouer";
+    if (matchSec) return half && !half.done ? `Score : ${esc(half.a)} à ${esc(half.b)}.` : "";
     return `${name} mi-temps : ${score}.`;
   });
-  return `Match ${index + 1}, ${state} : ${teams}. ${halves.join(" ")}`;
+  return `Match ${index + 1}, ${state} : ${teams}. ${halves.join(" ")}`.trim();
 }
 
 const renderTotal = ({ a, b }) => `<strong class="total" data-state="done">${esc(a)} – ${esc(b)}</strong>`;
@@ -150,6 +155,12 @@ function renderPending(fixture, scores) {
   const state = pendingState(fixture, scores);
   return `<span class="pending" data-state="${state}">${PENDING[state]}</span>`;
 }
+
+const renderLive = (fixture, scores) =>
+  HALVES.map(([key]) => isPlayed(fixture, key) && scores[fixture.id]?.[key])
+    .filter((half) => half && !half.done)
+    .map((half) => `<span class="nowrap" data-state="live">${esc(half.a)}–${esc(half.b)}</span>`)
+    .join("");
 
 // « 2–1, 1–1 » une fois le match terminé ; sinon chaque mi-temps est nommée, avec son état.
 function renderHalves(fixture, scores, total) {

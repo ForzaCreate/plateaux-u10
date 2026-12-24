@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildTeams, generateFixtures, buildSeries, lighten, NOISY_COLORS, PALETTE } from "../js/fixtures.js";
+import { buildTeams, generateFixtures, buildSeries, scheduleRotations, lighten, NOISY_COLORS, PALETTE } from "../js/fixtures.js";
 
 const clubs = (n, m, c) => [
   { name: "Noisy-le-Grand", teams: n, color: "#00f" },
@@ -134,6 +134,23 @@ test("4 et 5 clubs : une équipe joue deux rencontres de suite le moins souvent 
   ]) {
     assert.equal(inARow(generateFixtures(squad(sizes), { sameClub: false })), least, String(sizes));
   }
+});
+
+test("match sec : mêmes rencontres, même ordre, toutes d'une seule période", () => {
+  for (const sizes of [[1, 1, 1], [2, 2, 1], [2, 1, 2, 1], [2, 2, 2, 2, 2]]) {
+    const twice = generateFixtures(squad(sizes), { sameClub: false });
+    const once = generateFixtures(squad(sizes), { sameClub: false, matchSec: true });
+    assert.deepEqual(once, twice.map((fixture) => ({ ...fixture, mode: "half1" })), String(sizes));
+  }
+});
+
+test("match sec, 5 clubs à 2 équipes : 40 rencontres en 20 rotations sur 2 terrains, jamais une équipe deux fois", () => {
+  const list = generateFixtures(squad([2, 2, 2, 2, 2]), { sameClub: false, matchSec: true });
+  const { serie1, serie2 } = buildSeries(list);
+  assert.deepEqual([serie1.length, serie2.length], [40, 0]);
+  const rotations = scheduleRotations(serie1, list, 2);
+  assert.equal(rotations.length, 20);
+  for (const rotation of rotations) assert.equal(new Set(rotation.flatMap((id) => id.split("-"))).size, 4);
 });
 
 test("noms : club à une équipe sans numéro", () => {

@@ -1,7 +1,7 @@
 // Outils d'affichage (fonctions pures, sans accès à la page).
 
 import { buildSeries, buildTeams, luminance, scheduleRotations } from "./fixtures.js";
-import { COMPARE, REQUIRED_HALVES, computeStandings, countsForFirsts, matchResult } from "./standings.js";
+import { COMPARE, REQUIRED_HALVES, computeStandings, countsForFirsts, isMatchSec, matchResult } from "./standings.js";
 import { currentTeamId } from "./state.js";
 
 // --- Texte et navigation ---
@@ -11,6 +11,9 @@ const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "
 export const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => ENTITIES[char]);
 
 export const HALF_NAMES = { h1: "1re mi-temps", h2: "2e mi-temps" };
+
+// Titre de l'écran de saisie.
+export const halfTitle = (fixtures, halfKey) => (isMatchSec(fixtures) ? "Match" : HALF_NAMES[halfKey]);
 
 const PLATEAU_SCREENS = ["setup", "matchs", "classement", "resultats", "partage"];
 
@@ -120,9 +123,10 @@ export function carryAdjustments(previous, before, after) {
   }
   // Les deux rencontres d'une mi-temps proposées forment un bloc (voir toBlocks). Il garde la place que
   // l'utilisateur lui a donnée ; s'il vient d'apparaître, il ferme les séries, comme dans l'ordre proposé.
-  const [first, second] = after.filter((fixture) => fixtureChoice(fixture) === "half").map(({ id }) => teamsKey(id));
+  // En match sec, toutes les rencontres sont en « half1 » : il n'y a pas de bloc.
+  const [first, second] = ["half1", "half2"].map((mode) => after.filter((fixture) => fixture.mode === mode).map(({ id }) => teamsKey(id))[0]);
   if (reordered && second && !chosen.has(first) && !chosen.has(second)) {
-    const wasBlock = [first, second].every((key) => modes.get(key)?.startsWith("half"));
+    const wasBlock = modes.get(first) === "half1" && modes.get(second) === "half2";
     order = order.filter((key) => key !== second && (wasBlock || key !== first));
     if (wasBlock) order.splice(order.indexOf(first) + 1, 0, second);
     else order.push(first, second);
@@ -132,6 +136,16 @@ export function carryAdjustments(previous, before, after) {
     after.map((fixture) => [teamsKey(fixture.id), { ...fixture, mode: chosen.get(teamsKey(fixture.id)) ?? fixture.mode }]),
   );
   return { fixtures: order.map((key) => adjusted.get(key)), lost };
+}
+
+// Change de format. before, after : rencontres proposées dans l'ancien et dans le nouveau. L'ordre choisi à la
+// main et les rencontres supprimées sont gardés ; une durée choisie n'a de sens que dans son format. lost : un
+// « Complet » choisi à la main a disparu.
+export function switchFormat(previous, before, after) {
+  const single = (fixtures) => fixtures.map((fixture) => (fixture.mode === "off" ? fixture : { ...fixture, mode: "half1" }));
+  const { fixtures } = carryAdjustments(single(previous), single(before), after);
+  const chosenFull = previous.filter(({ id, mode }) => mode === "full" && before.find((other) => other.id === id)?.mode !== "full");
+  return { fixtures, lost: chosenFull.length > 0 };
 }
 
 // Les rencontres après le retrait d'un club, telles que carryAdjustments les attend : les clubs
@@ -156,6 +170,44 @@ export function lostHalves(before, after, renumber = (id) => id) {
   );
 }
 
+// Ce que deviennent les scores des rencontres encore jouées après un changement de mise en place. Rien n'est effacé
+// ici (voir lostHalves), et un score ne change jamais de mi-temps. renumber : voir lostHalves.
+//   replay : rencontres dont le score saisi est celui d'une mi-temps qui ne se joue plus, à ressaisir ;
+//   swapped : rencontres jouées dans l'autre mi-temps, où un score plus ancien attendait. { a, b } ne compte plus,
+//     next, { half, a, b, done }, prend sa place (dans le même sens) ;
+//   hidden : nombre de scores qui ne comptent plus, ceux de replay et swapped compris ; ils reviennent avec leur mi-temps ;
+//   returned : nombre d'autres mi-temps enregistrées auparavant qui se jouent de nouveau ;
+//   unfinished : nombre d'autres rencontres terminées qui attendent maintenant une mi-temps.
+export function scoreChanges(before, after, renumber = (id) => id) {
+  const next = new Map(after.config.fixtures.map((fixture) => [teamsKey(fixture.id), fixture]));
+  const changes = { replay: [], swapped: [], hidden: 0, returned: 0, unfinished: 0 };
+  for (const fixture of before.config.fixtures) {
+    const target = next.get(teamsKey(`${renumber(fixture.a)}-${renumber(fixture.b)}`));
+    if (!target || target.mode === "off" || fixture.mode === "off") continue;
+    const required = REQUIRED_HALVES[target.mode];
+    const halves = before.scores[fixture.id];
+    const kept = after.scores[target.id];
+    const returned = required.filter((half) => kept?.[half] && !REQUIRED_HALVES[fixture.mode].includes(half));
+    const hidden = REQUIRED_HALVES[fixture.mode].filter((half) => halves?.[half] && !required.includes(half));
+    changes.hidden += hidden.length;
+    const { a, b } = halves?.[hidden[0]] ?? {};
+    if (hidden.length > 0 && !required.some((half) => kept?.[half])) {
+      changes.replay.push({ fixtureId: fixture.id, a, b });
+      continue;
+    }
+    if (hidden.length > 0 && returned.length > 0) {
+      const [half] = returned;
+      const flipped = target.a !== renumber(fixture.a);
+      const { [flipped ? "b" : "a"]: nextA, [flipped ? "a" : "b"]: nextB, done } = kept[half];
+      changes.swapped.push({ fixtureId: fixture.id, a, b, next: { half, a: nextA, b: nextB, done } });
+      continue;
+    }
+    changes.returned += returned.length;
+    if (matchResult(fixture, before.scores) && !matchResult(target, after.scores)) changes.unfinished += 1;
+  }
+  return changes;
+}
+
 // --- Noms des clubs ---
 
 const sameName = (p, q) => p.toLowerCase() === q.toLowerCase();
@@ -176,19 +228,25 @@ export function rememberNames(known, used) {
 
 // --- Programme et saisie des scores ---
 
-// Les deux séries dans l'ordre de jeu, avec leurs rotations.
+// Les deux séries dans l'ordre de jeu, avec leurs rotations. En match sec, une seule, sans titre ; la seconde ne
+// reste que si des rencontres d'une seule mi-temps, choisies à la main, y ont été placées.
 export function buildProgram({ fixtures, terrains }) {
   const { serie1, serie2 } = buildSeries(fixtures);
-  return [
+  const program = [
     { half: "h1", title: "Première série", note: "1res mi-temps", rotations: scheduleRotations(serie1, fixtures, terrains) },
     { half: "h2", title: "Deuxième série", note: "2es mi-temps", rotations: scheduleRotations(serie2, fixtures, terrains) },
   ];
+  if (!isMatchSec(fixtures)) return program;
+  return program.filter(({ rotations }) => rotations.length > 0).map((serie) => ({ ...serie, title: "", note: "" }));
 }
 
 // « 7 rotations par série » ; les deux nombres diffèrent si des rencontres sont réduites à une mi-temps.
-export function rotationCount(program) {
+// En match sec, leur nombre tout court.
+export function rotationCount(program, matchSec = false) {
   const [first, second] = program.map(({ rotations }) => rotations.length);
-  const count = `${first} ${first > 1 ? "rotations" : "rotation"}`;
+  const text = (count) => `${count} ${count > 1 ? "rotations" : "rotation"}`;
+  if (matchSec) return text(first + (second ?? 0));
+  const count = text(first);
   return first === second ? `${count} par série` : `${count} en première série, ${second} en deuxième`;
 }
 
@@ -209,7 +267,10 @@ export function halfProgress({ config, scores }) {
   return { done: halves.filter((half) => half?.done).length, total: halves.length };
 }
 
-export const progressText = ({ done, total }) => `${done} mi-temps ${done > 1 ? "validées" : "validée"} sur ${total}`;
+export function progressText({ done, total }, matchSec = false) {
+  if (matchSec) return `${done} ${done > 1 ? "matchs validés" : "match validé"} sur ${total}`;
+  return `${done} mi-temps ${done > 1 ? "validées" : "validée"} sur ${total}`;
+}
 
 // --- Durée estimée ---
 
@@ -273,10 +334,10 @@ export function formatTime(time) {
 }
 
 // Affiché à ceux qui ne peuvent pas corriger une mi-temps validée.
-export function lockNotice({ doneBy, uid }, owner) {
+export function lockNotice({ doneBy, uid }, owner, matchSec = false) {
   const allowed =
     uid === owner ? `Seul ${doneBy}, l’organisateur, peut` : `Seuls ${doneBy} et l’organisateur peuvent`;
-  return `Validée par ${doneBy}. ${allowed} la corriger.`;
+  return matchSec ? `Validé par ${doneBy}. ${allowed} le corriger.` : `Validée par ${doneBy}. ${allowed} la corriger.`;
 }
 
 // La rencontre d'une saisie refusée, avec les noms que la personne a vus (clubs, keys : voir clubMarks, state.js).
@@ -295,9 +356,9 @@ export function entryMatch(plateau, { fixtureId, clubs, keys }) {
   return fixtureId.split("-").map(name).join(" – ");
 }
 
-export function refusalMessage({ match, half, doneBy, reason }) {
-  const cause = doneBy ? `mi-temps validée par ${doneBy}.` : reason.charAt(0).toLowerCase() + reason.slice(1);
-  return `Votre saisie sur ${match} (${HALF_NAMES[half]}) n’a pas été enregistrée : ${cause}`;
+export function refusalMessage({ match, half, doneBy, reason, matchSec = false }) {
+  const cause = doneBy ? `${matchSec ? "match validé" : "mi-temps validée"} par ${doneBy}.` : reason.charAt(0).toLowerCase() + reason.slice(1);
+  return `Votre saisie sur ${match}${matchSec ? "" : ` (${HALF_NAMES[half]})`} n’a pas été enregistrée : ${cause}`;
 }
 
 export const deletedMessage = (plateau) =>
@@ -306,6 +367,9 @@ export const deletedMessage = (plateau) =>
 // --- Classements et résultats ---
 
 export const formatAverage = (value) => value.toFixed(2).replace(".", ",");
+
+// 3, ou 2,5 quand des rencontres d'une seule mi-temps comptent pour un demi-match.
+export const formatCount = (value) => String(value).replace(".", ",");
 
 // +3, 0 ou −3, avec le vrai signe moins.
 export function formatSigned(value) {
@@ -333,12 +397,16 @@ export function matchProgress(done, total) {
   return done > 1 ? `${done} matchs sur ${total} terminés` : `${done} match sur ${total} terminé`;
 }
 
+export const HALF_MATCH = "Une rencontre d’une seule mi-temps compte pour un demi-match.";
+
 // Les classements à montrer, à l'écran comme sur papier : « Équipes 1 » et « Général » dès qu'un
-// club a deux équipes, un seul sans titre sinon. excluded : rencontres hors du premier classement.
+// club a deux équipes, un seul sans titre sinon. excluded : rencontres hors du premier classement ; halfMatchNote :
+// l'explication du demi-match, "" si rien n'y compte pour un demi.
 export function plateauStandings({ config, scores }) {
   const teams = buildTeams(config.clubs);
   const fixtures = config.fixtures.filter((fixture) => fixture.mode !== "off");
-  const counted = fixtures.filter((fixture) => countsForFirsts(fixture, teams));
+  const matchSec = isMatchSec(fixtures);
+  const counted = fixtures.filter((fixture) => countsForFirsts(fixture, teams, matchSec));
   const excluded = fixtures.filter((fixture) => !counted.includes(fixture));
   const single = teams.every((team) => team.isFirst);
   const table = (scope, title, played) => {
@@ -348,17 +416,19 @@ export function plateauStandings({ config, scores }) {
   const tables = single
     ? [table("firsts", "", counted)]
     : [table("firsts", "Équipes 1", counted), table("all", "Général à la moyenne", fixtures)];
-  return { teams, single, excluded, tables };
+  const hasHalfMatch = !single && !matchSec && fixtures.some(({ mode }) => mode !== "full");
+  return { teams, single, matchSec, excluded, tables, halfMatchNote: hasHalfMatch ? HALF_MATCH : "" };
 }
 
 // Forme : pour chaque équipe, l'issue (won, drawn ou lost) de ses matchs comptés dans le classement
 // « scope », dans l'ordre où ils se jouent.
 export function teamForm({ config, scores }, scope) {
   const teams = buildTeams(config.clubs);
+  const matchSec = isMatchSec(config.fixtures);
   const form = new Map(teams.map((team) => [team.id, []]));
   for (const fixture of playOrder(config)) {
     const result = matchResult(fixture, scores);
-    if (!result || (scope === "firsts" && !countsForFirsts(fixture, teams))) continue;
+    if (!result || (scope === "firsts" && !countsForFirsts(fixture, teams, matchSec))) continue;
     const outcome = Math.sign(result.a - result.b);
     form.get(fixture.a).push(["lost", "drawn", "won"][outcome + 1]);
     form.get(fixture.b).push(["won", "drawn", "lost"][outcome + 1]);
@@ -371,6 +441,9 @@ function standingProgress(fixtures, scores) {
   const done = fixtures.filter((fixture) => matchResult(fixture, scores)).length;
   return `${matchProgress(done, fixtures.length)}.`;
 }
+
+// En match sec, la règle suffit : la liste de tous les autres matchs n'apprendrait rien.
+export const FIRSTS_ONLY = "« Équipes 1 » ne compte que les matchs entre équipes 1.";
 
 export const excludedTitle = (single) => `Ne comptent pas dans ${single ? "le classement" : "« Équipes 1 »"} :`;
 
@@ -396,20 +469,22 @@ export const situation = (now) => `Situation à ${formatTime(now)} le ${formatDa
 // Texte brut à coller dans une messagerie : une ligne par équipe, une ligne par match.
 export function recapText(plateau, now) {
   const { config, scores } = plateau;
-  const { teams, single, excluded, tables } = plateauStandings(plateau);
+  const { teams, single, matchSec, excluded, tables, halfMatchNote } = plateauStandings(plateau);
   const names = ({ a, b }) => [a, b].map((id) => teams.find((team) => team.id === id).name).join(" – ");
   // Dit quelle colonne de la feuille de match remplir.
-  const half = ({ mode }) => (mode === "full" ? "" : ` (${HALF_NAMES[REQUIRED_HALVES[mode][0]]} seulement)`);
+  const half = ({ mode }) => (mode === "full" || matchSec ? "" : ` (${HALF_NAMES[REQUIRED_HALVES[mode][0]]} seulement)`);
   const blocks = [
     [plateauName(plateau), situation(now)],
     ...tables.map(({ scope, title, rows, ranks, progress }) => [
       title ? `Classement « ${title} »` : "Classement",
       progress,
+      ...(scope === "all" && halfMatchNote ? [halfMatchNote] : []),
       ...rows.map((row, index) => recapRow(row, ranks[index], scope)),
     ]),
     ["Résultats", ...playOrder(config).map((fixture) => `${names(fixture)} : ${recapScore(fixture, scores)}${half(fixture)}`)],
   ];
-  if (excluded.length > 0) blocks.push([excludedTitle(single), ...excluded.map((fixture) => names(fixture) + half(fixture))]);
+  if (excluded.length > 0 && matchSec) blocks.push([FIRSTS_ONLY]);
+  else if (excluded.length > 0) blocks.push([excludedTitle(single), ...excluded.map((fixture) => names(fixture) + half(fixture))]);
   return blocks.map((lines) => lines.join("\n")).join("\n\n");
 }
 
@@ -417,8 +492,8 @@ function recapRow(row, rank, scope) {
   if (rank === null) return `${row.team.name} : pas encore de match`;
   const figures = [
     ...(scope === "all" ? [`moyenne ${formatAverage(row.avg)}`] : []),
-    `${row.pts} ${row.pts > 1 ? "pts" : "pt"}`,
-    `${row.played} ${row.played > 1 ? "joués" : "joué"} (${row.won} G, ${row.drawn} N, ${row.lost} P)`,
+    `${formatCount(row.pts)} ${row.pts >= 2 ? "pts" : "pt"}`, // 1,5 pt : le pluriel commence à 2
+    `${formatCount(row.played)} ${row.played >= 2 ? "joués" : "joué"} (${formatCount(row.won)} G, ${formatCount(row.drawn)} N, ${formatCount(row.lost)} P)`,
     `essais ${row.tf}-${row.ta}`,
     `diff ${formatSigned(row.diff)}`,
   ];

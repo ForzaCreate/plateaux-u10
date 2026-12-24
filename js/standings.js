@@ -4,6 +4,13 @@
 export const REQUIRED_HALVES = { full: ["h1", "h2"], half1: ["h1"], half2: ["h2"] };
 const POINTS = { won: 3, drawn: 1, lost: 0 };
 
+// Vrai pour un plateau au format « match sec » : il a des rencontres à jouer, toutes d'une seule période. Le format
+// n'est enregistré nulle part, il se lit dans les rencontres. Tout supprimé : aller-retour, le format par défaut.
+export function isMatchSec(fixtures) {
+  const played = fixtures.filter(({ mode }) => mode !== "off");
+  return played.length > 0 && played.every(({ mode }) => mode !== "full");
+}
+
 // Score d'une rencontre, ou null tant qu'une mi-temps requise n'est pas validée.
 export function matchResult(fixture, scores) {
   const required = REQUIRED_HALVES[fixture.mode];
@@ -13,17 +20,22 @@ export function matchResult(fixture, scores) {
   return halves.reduce((total, half) => ({ a: total.a + half.a, b: total.b + half.b }), { a: 0, b: 0 });
 }
 
-function addMatch(row, scored, conceded) {
+// Une seule mi-temps vaut un demi-match, sauf en match sec où elle est tout le match.
+const weightOf = ({ mode }, matchSec) => (mode === "full" || matchSec ? 1 : 0.5);
+
+function addMatch(row, scored, conceded, weight) {
   const outcome = scored > conceded ? "won" : scored < conceded ? "lost" : "drawn";
-  row.played += 1;
-  row[outcome] += 1;
-  row.pts += POINTS[outcome];
+  row.played += weight;
+  row[outcome] += weight;
+  row.pts += weight * POINTS[outcome];
   row.tf += scored;
   row.ta += conceded;
   row.diff = row.tf - row.ta;
   row.avg = row.pts / row.played;
 }
 
+// played et pts sont des multiples de 0,5, exacts en virgule flottante ; la division arrondit deux fractions
+// égales au même nombre (4,5 / 1,5 et 3 / 1). Les égalités se comparent donc sans tolérance.
 const perMatch = (row, key) => row[key] / row.played;
 
 // Critères de classement : négatif si p passe avant q, 0 si rien ne les départage.
@@ -36,14 +48,17 @@ export const COMPARE = {
     perMatch(p, "ta") - perMatch(q, "ta"),
 };
 
-// Vrai si la rencontre compte au classement des équipes 1.
-export function countsForFirsts({ a, b, mode }, teams) {
-  return mode === "full" && [a, b].every((id) => teams.find((team) => team.id === id)?.isFirst);
+// Vrai si la rencontre compte au classement des équipes 1 : une rencontre complète, ou toute rencontre jouée en
+// match sec (matchSec : voir isMatchSec).
+export function countsForFirsts({ a, b, mode }, teams, matchSec = false) {
+  return (matchSec ? mode !== "off" : mode === "full") && [a, b].every((id) => teams.find((team) => team.id === id)?.isFirst);
 }
 
-// scope « firsts » : équipes 1 et rencontres complètes entre elles ;
+// scope « firsts » : équipes 1 et rencontres entre elles (voir countsForFirsts) ;
 // scope « all » : toutes les équipes, classées à la moyenne par match.
+// fixtures : toutes les rencontres du plateau, car le poids de chacune dépend du format.
 export function computeStandings(teams, fixtures, scores, scope) {
+  const matchSec = isMatchSec(fixtures);
   const firsts = scope === "firsts";
   const rows = new Map(
     teams
@@ -55,13 +70,14 @@ export function computeStandings(teams, fixtures, scores, scope) {
   );
 
   for (const fixture of fixtures) {
-    if (firsts && !countsForFirsts(fixture, teams)) continue;
+    if (firsts && !countsForFirsts(fixture, teams, matchSec)) continue;
     const a = rows.get(fixture.a);
     const b = rows.get(fixture.b);
     const result = matchResult(fixture, scores);
     if (!a || !b || !result) continue;
-    addMatch(a, result.a, result.b);
-    addMatch(b, result.b, result.a);
+    const weight = weightOf(fixture, matchSec);
+    addMatch(a, result.a, result.b, weight);
+    addMatch(b, result.b, result.a, weight);
   }
 
   // Les équipes sans match passent après les autres, dans l'ordre de « teams ».

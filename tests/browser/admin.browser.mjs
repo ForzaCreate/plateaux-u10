@@ -226,6 +226,22 @@ for (const file of ["regles-avant-duree.json", "regles-avant-administration.json
   });
 }
 
+test("liste : un plateau en match sec compte des matchs, un aller-retour des mi-temps", async () => {
+  const matchSec = (item) => ({
+    ...item,
+    config: { ...item.config, fixtures: item.config.fixtures.map((fixture) => ({ ...fixture, mode: "half1" })) },
+  });
+  const { page, firebase } = await setup({
+    plateaux: [matchSec(plateau("un", { days: 1, done: 1 })), matchSec(plateau("deux", { days: 2, done: 2 })), plateau("trois", { days: 3, done: 2 })],
+  });
+  await enter(page);
+  const list = await rows(page);
+  assert.match(list[0], /1 match validé sur 8/);
+  assert.match(list[1], /2 matchs validés sur 8/);
+  assert.match(list[2], /2 mi-temps validées sur 14/);
+  assert.deepEqual(firebase.errors, []);
+});
+
 test("aucun mot de passe dans Firebase : refus, et le message l'envisage", async () => {
   const { page } = await setup({ code: null });
   await openAdmin(page);

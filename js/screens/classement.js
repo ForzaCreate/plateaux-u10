@@ -1,12 +1,21 @@
 // Écran : classements.
 
-import { escapeHtml as esc, excludedTitle, formatAverage, formatSigned, plateauStandings, teamForm } from "../ui-helpers.js";
+import {
+  FIRSTS_ONLY,
+  escapeHtml as esc,
+  excludedTitle,
+  formatAverage,
+  formatCount,
+  formatSigned,
+  plateauStandings,
+  teamForm,
+} from "../ui-helpers.js";
 import { plateauTitle, shirt, teamName, teamStyle, teamsOf } from "./common.js";
 
 const DASH = "–";
 
 // Colonnes de chiffres : abréviation, nom complet, valeur, largeur (classe de style.css).
-const POINTS = { short: "Pts", long: "points", value: (row) => row.pts, width: "col-2" };
+const POINTS = { short: "Pts", long: "points", value: (row) => formatCount(row.pts), width: "col-2" };
 const AVERAGE = {
   short: "Moy.",
   long: "points par match",
@@ -14,16 +23,17 @@ const AVERAGE = {
   width: "col-average",
 };
 const COUNTS = [
-  { short: "J", long: "joués", value: (row) => row.played, width: "col-1" },
-  { short: "G", long: "gagnés", value: (row) => row.won, width: "col-1" },
-  { short: "N", long: "nuls", value: (row) => row.drawn, width: "col-1" },
-  { short: "P", long: "perdus", value: (row) => row.lost, width: "col-1" },
+  { short: "J", long: "joués", value: (row) => formatCount(row.played), width: "col-1" },
+  { short: "G", long: "gagnés", value: (row) => formatCount(row.won), width: "col-1" },
+  { short: "N", long: "nuls", value: (row) => formatCount(row.drawn), width: "col-1" },
+  { short: "P", long: "perdus", value: (row) => formatCount(row.lost), width: "col-1" },
   { short: "E+", long: "essais marqués", value: (row) => row.tf, width: "col-2" },
   { short: "E−", long: "essais encaissés", value: (row) => row.ta, width: "col-2" },
   { short: "Diff", long: "différence d’essais", value: (row) => formatSigned(row.diff), width: "col-diff" },
 ];
 
-// Forme : une pastille par match compté. La forme de la pastille change aussi, pas seulement sa couleur.
+// Forme : une pastille par match compté, la même pour un demi-match : sa taille dit déjà victoire, nul ou défaite.
+// La forme de la pastille change aussi, pas seulement sa couleur.
 const OUTCOMES = { won: "victoire", drawn: "nul", lost: "défaite" };
 const dot = (outcome) =>
   `<svg class="dot" data-outcome="${outcome}" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="${{ won: 5, drawn: 3, lost: 4 }[outcome]}" /></svg>`;
@@ -53,6 +63,9 @@ export function renderStandingTables(plateau) {
   return tables.map((table) => renderTable(table, teamForm(plateau, table.scope))).join("") + renderRules(rules);
 }
 
+// Des demi-matchs : les colonnes de chiffres doivent tenir « 2,5 ». De même pour cent essais (data-hundreds).
+const hasHalf = (row) => [row.pts, row.played, row.won, row.drawn, row.lost].some((value) => !Number.isInteger(value));
+
 function renderTable({ scope, title, rows, ranks, progress }, form) {
   const columns = SCOPES[scope];
   const keyClass = (index) => (index === 0 ? `class="key"` : "");
@@ -71,7 +84,7 @@ function renderTable({ scope, title, rows, ranks, progress }, form) {
         ${title ? `<h2 id="title-${scope}">${title}</h2>` : ""}
         <p class="hint">${progress}</p>
       </div>
-      <table data-scope="${scope}" ${title ? `aria-labelledby="title-${scope}"` : `aria-label="Classement"`}>
+      <table data-scope="${scope}" ${rows.some(hasHalf) ? "data-halves" : ""} ${rows.some(({ tf, ta }) => tf > 99 || ta > 99) ? "data-hundreds" : ""} ${title ? `aria-labelledby="title-${scope}"` : `aria-label="Classement"`}>
         <colgroup><col class="col-rank" /><col />${columns.map(({ width }) => `<col class="${width}" />`).join("")}<col class="col-form" /></colgroup>
         <thead>
           <tr>
@@ -86,7 +99,7 @@ function renderTable({ scope, title, rows, ranks, progress }, form) {
     </div>`;
 }
 
-function renderRules({ single, excluded, teams }) {
+function renderRules({ single, matchSec, excluded, teams, halfMatchNote }) {
   const legend = SCOPES[single ? "firsts" : "all"].map(({ short, long }) => `<span class="nowrap"><b>${short}</b> ${long}</span>`).join(", ");
   return `
     <div class="rules">
@@ -94,9 +107,11 @@ function renderRules({ single, excluded, teams }) {
       <p><b>Forme</b> ${Object.entries(OUTCOMES)
         .map(([outcome, name]) => `<span class="nowrap">${dot(outcome)} ${name}</span>`)
         .join(", ")}, dans l’ordre des matchs.</p>
-      <p>Victoire 3 points, nul 1, défaite 0. Un match additionne ses deux mi-temps et compte dès qu’elles sont validées.
+      <p>Victoire 3 points, nul 1, défaite 0. ${
+        matchSec ? "Un match compte dès qu’il est validé." : "Un match additionne ses deux mi-temps et compte dès qu’elles sont validées."
+      }${halfMatchNote ? ` ${halfMatchNote}` : ""}
         En cas d’égalité : différence d’essais, puis essais marqués, puis essais encaissés${single ? "" : " (par match dans le classement à la moyenne)"}.</p>
-      ${excluded.length > 0 ? renderExcluded({ single, excluded, teams }) : ""}
+      ${excluded.length > 0 ? (matchSec ? `<p>${FIRSTS_ONLY}</p>` : renderExcluded({ single, excluded, teams })) : ""}
     </div>`;
 }
 

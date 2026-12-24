@@ -78,7 +78,8 @@ function rank({ x, y, mode }) {
 //   4. celles d'une seule mi-temps, contre les équipes 2 : chacune termine sa série.
 // À 4 ou 5 clubs, aucune demie : le rang 4 reste vide, et l'ordre à rang égal évite qu'une équipe
 // joue deux fois de suite (voir spreadOut).
-export function generateFixtures(teams, { sameClub }) {
+// matchSec : les mêmes rencontres dans le même ordre, chacune d'une seule période.
+export function generateFixtures(teams, { sameClub, matchSec = false }) {
   const size = (club) => teams.filter((t) => t.club === club).length;
   const clubIndexes = [...new Set(teams.map((t) => t.club))];
   const singles = clubIndexes.filter((c) => size(c) === 1);
@@ -116,7 +117,7 @@ export function generateFixtures(teams, { sameClub }) {
     // L'équipe unique d'un club est toujours « a ».
     const swap = size(y.club) === 1 && size(x.club) !== 1;
     const [a, b] = swap ? [y.id, x.id] : [x.id, y.id];
-    return { id: `${a}-${b}`, a, b, mode };
+    return { id: `${a}-${b}`, a, b, mode: matchSec ? "half1" : mode };
   });
 }
 

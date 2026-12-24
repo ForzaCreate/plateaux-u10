@@ -2,6 +2,7 @@
 
 import { app, isOwner, refresh, showToast } from "../app.js";
 import { buildTeams } from "../fixtures.js";
+import { isMatchSec } from "../standings.js";
 import { saveConfig, userMessage } from "../store.js";
 import { buildProgram, currentRotation, escapeHtml as esc, formatRange, halfProgress, halfState, plateauName, programDuration, progressText } from "../ui-helpers.js";
 import {
@@ -15,6 +16,7 @@ import {
   matchesUrl,
   minutesField,
   noteMinutes,
+  periodName,
   pitchLine,
   rememberMinutes,
   renderProgram,
@@ -26,10 +28,12 @@ import {
 
 export function renderMatches(plateau) {
   const { config, scores } = plateau;
-  const plan = { ...config, teams: buildTeams(config.clubs) };
+  const matchSec = isMatchSec(config.fixtures);
+  const plan = { ...config, teams: buildTeams(config.clubs), matchSec };
   const program = buildProgram(config);
   const { done, total } = halfProgress(plateau);
-  const progress = done === total ? "Toutes les mi-temps sont validées." : progressText({ done, total });
+  const allDone = matchSec ? "Tous les matchs sont validés." : "Toutes les mi-temps sont validées.";
+  const progress = done === total ? allDone : progressText({ done, total }, matchSec);
   const { day, clubs } = splitTitle(plateauName(plateau));
   return `
     <section class="page matches">
@@ -69,14 +73,14 @@ function renderDuration(plateau, program) {
 // Réservé à l'organisateur, comme toute la mise en place.
 const renderDurationButton = (plateau) =>
   `<button type="button" class="text-button" id="edit-duration" data-action="editDuration">${
-    halfMinutesOf(plateau) ? `Modifier<span class="visually-hidden"> la durée d’une mi-temps</span>` : "Estimer la durée"
+    halfMinutesOf(plateau) ? `Modifier<span class="visually-hidden"> la durée ${periodName(isMatchSec(plateau.config.fixtures))}</span>` : "Estimer la durée"
   }</button>`;
 
 async function editDuration() {
   const confirmed = await confirmDialog({
     title: "Durée estimée",
     body: `
-      ${minutesField("dialog-minutes", halfMinutesOf(app.plateau))}
+      ${minutesField("dialog-minutes", halfMinutesOf(app.plateau), isMatchSec(app.plateau.config.fixtures))}
       <p>L’appli ajoute 3 à 5 minutes de battement entre deux rotations. Tous les éducateurs voient l’estimation.</p>`,
     confirm: "Enregistrer la durée",
   });
@@ -96,7 +100,7 @@ async function editDuration() {
 
 export const MATCHES_ACTIONS = { editDuration };
 
-function renderMatchLink(fixture, pitch, halfKey, { terrains, teams }, scores) {
+function renderMatchLink(fixture, pitch, halfKey, { terrains, teams, matchSec }, scores) {
   const half = scores[fixture.id]?.[halfKey];
   const [a, b] = teamsOf(fixture, teams);
   // Validée : le score le plus haut ressort, l'autre s'efface.
@@ -106,9 +110,9 @@ function renderMatchLink(fixture, pitch, halfKey, { terrains, teams }, scores) {
     <a class="match match-link" data-state="${halfState(half)}" id="match-${esc(fixture.id)}-${halfKey}" href="${matchesUrl()}/${esc(fixture.id)}/${halfKey}">
       <span class="match-head">
         ${terrains === 2 ? `<span>Terrain ${pitch + 1}</span>` : ""}
-        ${stateTag(half)}
+        ${stateTag(half, matchSec)}
       </span>
       <span class="match-teams">${teamBar(a, score("a", "b"))}${teamBar(b, score("b", "a"))}</span>
-      ${halfNote(fixture)}
+      ${halfNote(fixture, matchSec)}
     </a>`;
 }

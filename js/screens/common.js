@@ -1,6 +1,6 @@
 // Éléments d'affichage communs à plusieurs écrans.
 
-import { app, refresh, showToast } from "../app.js";
+import { app, ignoreTaps, refresh, showToast } from "../app.js";
 import { restingTeams } from "../fixtures.js";
 import { HALF_MINUTES } from "../state.js";
 import { isLocalLeftover } from "../store.js";
@@ -38,13 +38,13 @@ export const teamsOf = (fixture, teams) => [fixture.a, fixture.b].map((id) => te
 
 // --- Programme ---
 
-// Les deux séries et leurs rotations, communes à l'aperçu et à la liste des matchs.
+// Les séries et leurs rotations (une seule série, sans titre, en match sec), communes à l'aperçu et à la liste des matchs.
 // renderMatch(rencontre, terrain, mi-temps) ; current : rotation à mettre en avant.
 export function renderProgram(program, plan, renderMatch, current = null) {
   const series = program.map(
     ({ half, title, note, rotations }) => `
       <div class="series">
-        <h3>${title} <small>${note}</small></h3>
+        ${title ? `<h3>${title} <small>${note}</small></h3>` : ""}
         ${
           rotations.length === 0
             ? `<p class="hint">Aucune rencontre dans cette série.</p>`
@@ -74,13 +74,16 @@ function renderRotation(rotation, { terrains, fixtures, teams }, renderMatch, is
     </li>`;
 }
 
-export const halfNote = ({ mode }) => (mode === "full" ? "" : `<span class="match-half">une seule mi-temps</span>`);
+// En match sec, une seule période est la règle : rien à signaler.
+export const halfNote = ({ mode }, matchSec) => (mode === "full" || matchSec ? "" : `<span class="match-half">une seule mi-temps</span>`);
 
 // --- Mi-temps ---
 
-const STATE_NAMES = { todo: "À jouer", live: "En cours", done: "Validée" };
-
-export const stateTag = (half) => `<span class="state" data-state="${halfState(half)}">${STATE_NAMES[halfState(half)]}</span>`;
+export function stateTag(half, matchSec) {
+  const state = halfState(half);
+  const names = { todo: "À jouer", live: "En cours", done: matchSec ? "Validé" : "Validée" };
+  return `<span class="state" data-state="${state}">${names[state]}</span>`;
+}
 
 // Plateau créé avant l'activation de Firebase : dit pourquoi il ne se modifie plus.
 export const leftoverNotice = (plateau) =>
@@ -190,11 +193,14 @@ export function rememberMinutes(minutes) {
   }
 }
 
-export function minutesField(id, minutes) {
+// Une période : la mi-temps, ou le match entier en match sec.
+export const periodName = (matchSec) => (matchSec ? "d’un match" : "d’une mi-temps");
+
+export function minutesField(id, minutes, matchSec) {
   const values = Array.from({ length: HALF_MINUTES.max - HALF_MINUTES.min + 1 }, (_, index) => HALF_MINUTES.min + index);
   return `
     <label class="field">
-      <span>Durée d’une mi-temps <small>(facultatif)</small></span>
+      <span>Durée ${periodName(matchSec)} <small>(facultatif)</small></span>
       <select id="${id}">
         <option value="">Pas d’estimation</option>
         ${values.map((value) => `<option value="${value}" ${value === minutes ? "selected" : ""}>${value} minutes</option>`).join("")}
@@ -248,13 +254,31 @@ const dialog = document.querySelector("#dialog");
 const READ_DELAY = 500; // la seconde touche d'un double appui ne doit pas répondre à la question
 
 // Résolue à true si l'utilisateur confirme. danger : ce qui est confirmé ne se rattrape pas.
-export function confirmDialog({ title, body, confirm, danger = false }) {
+export async function confirmDialog({ title, body, confirm, danger = false }) {
+  const choices = [
+    { value: "confirm", label: confirm, style: danger ? "button-danger" : "button-primary" },
+    { value: "cancel", label: "Annuler", style: "button-quiet" },
+  ];
+  return (await choiceDialog({ title, body, choices })) === "confirm";
+}
+
+// Résolue à la valeur du bouton choisi, ou à "" si la question est refermée sans réponse. Le dernier choix,
+// qui a le focus, est celui qui ne change rien. quietAfter : dès la réponse, ignorer un instant les touches de
+// l'écran ; une touche doublée atteindrait le bouton qui se trouvait sous la question.
+export async function choiceDialog({ title, body, choices, quietAfter = false }) {
+  if (dialog.open) {
+    await new Promise((resolve) => {
+      dialog.addEventListener("close", resolve, { once: true });
+      dialog.close();
+    });
+  }
   dialog.innerHTML = `
     <form method="dialog">
       <h2 id="dialog-title">${title}</h2>
       ${body}
-      <button class="button ${danger ? "button-danger" : "button-primary"}" value="confirm">${confirm}</button>
-      <button class="button button-quiet" value="cancel" autofocus>Annuler</button>
+      ${choices
+        .map(({ value, label, style }, index) => `<button class="button ${style}" value="${value}" ${index === choices.length - 1 ? "autofocus" : ""}>${label}</button>`)
+        .join("")}
     </form>`;
   dialog.returnValue = "";
   dialog.showModal();
@@ -263,7 +287,8 @@ export function confirmDialog({ title, body, confirm, danger = false }) {
   dialog.firstElementChild.addEventListener("click", (event) => {
     if (event.timeStamp - openedAt < READ_DELAY) event.preventDefault();
   });
+  if (quietAfter) dialog.firstElementChild.addEventListener("submit", () => ignoreTaps(600, "screen"));
   return new Promise((resolve) => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+    dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true });
   });
 }

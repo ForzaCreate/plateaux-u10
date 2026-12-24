@@ -320,6 +320,55 @@ test("une saisie en attente sur une mi-temps validée par un autre est ignorée"
   assert.equal(applyPending(p, [bumpOp()], "owner").scores["c2t1-c0t1"].h1.a, 2);
 });
 
+const correctOp = (from, extra) => ({ type: "correct", fixtureId: "c2t1-c0t1", half: "h1", a: 2, b: 3, from, by: "Léa", at: 70, ...extra });
+
+test("correction : une nouvelle validation en une fois, au nom de qui corrige", () => {
+  const validated = half(2, 1);
+  for (const uid of ["u1", "owner"]) {
+    assert.deepEqual(applyToHalf(validated, correctOp(validated), uid, "owner"), { a: 2, b: 3, done: true, by: "Léa", at: 70, uid, doneBy: "Léa" });
+  }
+  assert.equal(applyToHalf(validated, correctOp(validated), "u2", "owner"), undefined);
+});
+
+test("correction : refusée si la mi-temps n'est plus celle d'où elle est partie", () => {
+  const from = half(2, 1);
+  for (const change of [{ a: 3 }, { b: 0 }, { at: 6 }, { by: "Nina" }, { uid: "u3" }, { doneBy: "Nina" }]) {
+    assert.equal(applyToHalf({ ...from, ...change }, correctOp(from), "owner", "owner"), undefined, JSON.stringify(change));
+  }
+  for (const changed of [setDone(from, false, "Camille", "owner", 9), undefined, null]) {
+    assert.equal(applyToHalf(changed, correctOp(from), "u1", "owner"), undefined);
+  }
+  const p = withScores({ "c2t1-c0t1": { h1: half(3, 1) } });
+  assert.deepEqual(applyPending(p, [correctOp(from)], "u1").scores, p.scores);
+  assert.deepEqual(explainRefusal(p, correctOp(from), "u1"), { reason: "La mi-temps a été modifiée sur un autre téléphone entre-temps." });
+  assert.equal(explainRefusal(p, correctOp(half(3, 1)), "u1"), null);
+});
+
+test("correction : renvoyée après une réponse perdue, elle n'est ni refusée ni refaite ; deux de suite s'enchaînent", () => {
+  const from = half(2, 1);
+  const op = correctOp(from);
+  const once = applyToHalf(from, op, "u1", "owner");
+  assert.equal(applyToHalf(once, op, "u1", "owner"), once);
+  assert.equal(explainRefusal(withScores({ "c2t1-c0t1": { h1: once } }), op, "u1"), null);
+  const p = withScores({ "c2t1-c0t1": { h1: from } });
+  const next = applyPending(p, [op, correctOp(once, { a: 5, at: 71 })], "u1").scores["c2t1-c0t1"].h1;
+  assert.deepEqual([next.a, next.b, next.done], [5, 3, true]);
+});
+
+test("correction : suit la rencontre qui change de sens", () => {
+  const p = withScores({ "c0t1-c2t1": { h1: half(1, 2) } }, { ...base, clubs: [n, neuilly, { ...c, teams: 2 }] });
+  const next = applyPending(p, [correctOp(half(2, 1), { a: 2, b: 5 })], "u1").scores["c0t1-c2t1"].h1;
+  assert.deepEqual([next.a, next.b, next.done], [5, 2, true]);
+});
+
+test("isValidOp : une correction porte deux scores permis et la mi-temps validée d'où elle part", () => {
+  const op = correctOp(half(2, 1));
+  assert.ok(isValidOp(op));
+  for (const wrong of [{ a: -1 }, { b: 100 }, { a: 1.5 }, { b: undefined }, { from: undefined }, { from: null }, { from: "x" }, { from: half(1, 0, { done: false }) }]) {
+    assert.ok(!isValidOp({ ...op, ...wrong }), JSON.stringify(wrong));
+  }
+});
+
 test("locateOp suit la rencontre après un changement de mise en place", () => {
   const p = withScores({}, { ...base, clubs: [n, neuilly, { ...c, teams: 2 }] });
   const target = locateOp(p, bumpOp());
@@ -397,6 +446,17 @@ test("explainRefusal : null si la saisie est permise, sinon le motif en françai
     reason: "Cette mi-temps ne fait plus partie du plateau.",
   });
   assert.deepEqual(explainRefusal(null, bumpOp(), "u2"), { reason: "Plateau introuvable." });
+});
+
+test("explainRefusal en match sec : « match », jamais « mi-temps »", () => {
+  const p = withScores({ "c2t1-c0t1": { h1: half(1, 0) } });
+  p.config = { ...p.config, fixtures: p.config.fixtures.map((fixture) => ({ ...fixture, mode: "half1" })) };
+  assert.deepEqual(explainRefusal(p, bumpOp(), "u2"), {
+    reason: "Match validé par Paul : seuls Paul et le créateur du plateau peuvent le modifier.",
+    doneBy: "Paul",
+  });
+  assert.equal(explainRefusal(p, bumpOp({ half: "h2" }), "u2").reason, "Ce match ne fait plus partie du plateau.");
+  assert.equal(explainRefusal(p, correctOp(half(3, 1)), "u1").reason, "Le match a été modifié sur un autre téléphone entre-temps.");
 });
 
 test("isOrphan : score enregistré sous une rencontre absente de la mise en place", () => {

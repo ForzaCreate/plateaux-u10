@@ -115,11 +115,11 @@ const UNREADABLE = "Plateau illisible";
 const labelOf = ({ name, createdAt }) => name ?? (createdAt === null ? UNREADABLE : `Plateau du ${formatDay(createdAt)} – ${UNREADABLE}`);
 
 function renderItem(item) {
-  const { id, name, createdAt, doneHalves, totalHalves, isOwn } = item;
+  const { id, name, createdAt, doneHalves, totalHalves, matchSec, isOwn } = item;
   const line = createdAt === null ? `<span class="plateau-date" aria-hidden="true"><b>–</b></span><strong class="plateau-clubs">${UNREADABLE}</strong>` : plateauLine(labelOf(item));
   const details = [
     createdAt === null ? "Date de création inconnue" : `Créé à ${formatTime(createdAt)}`,
-    ...(name === null ? [] : [progressText({ done: doneHalves, total: totalHalves }).replace(/ (?=\d+$)/, "\u00a0")]),
+    ...(name === null ? [] : [progressText({ done: doneHalves, total: totalHalves }, matchSec).replace(/ (?=\d+$)/, "\u00a0")]),
   ];
   const content = `${line}
           <span class="plateau-meta">${details.join("<br />")}${isOwn ? `<b class="plateau-own">Créé sur ce téléphone</b>` : ""}</span>`;

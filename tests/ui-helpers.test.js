@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NOISY_COLORS, PALETTE, buildSeries, buildTeams, generateFixtures, lighten } from "../js/fixtures.js";
-import { computeStandings, countsForFirsts } from "../js/standings.js";
+import { computeStandings, countsForFirsts, isMatchSec } from "../js/standings.js";
 import { applyConfig, clubMarks, newPlateau, teamRenumbering } from "../js/state.js";
 import {
   buildProgram,
@@ -17,10 +17,12 @@ import {
   escapeHtml,
   fileName,
   formatAverage,
+  formatCount,
   formatSigned,
   formatTime,
   halfProgress,
   halfState,
+  halfTitle,
   lockNotice,
   lostHalves,
   matchProgress,
@@ -28,15 +30,19 @@ import {
   olderThan,
   parseRoute,
   plateauName,
+  plateauStandings,
   playOrder,
+  progressText,
   recapText,
   refusalMessage,
   rememberNames,
   removeClubFrom,
   rotationCount,
+  scoreChanges,
   sameFixtures,
   setFixtureChoice,
   standingRanks,
+  switchFormat,
   teamForm,
   durationText,
   estimateDuration,
@@ -235,6 +241,8 @@ test("rotationCount : par série, ou série par série si elles diffèrent", () 
   assert.equal(rotationCount(program(7, 7)), "7 rotations par série");
   assert.equal(rotationCount(program(1, 1)), "1 rotation par série");
   assert.equal(rotationCount(program(7, 1)), "7 rotations en première série, 1 en deuxième");
+  assert.equal(rotationCount([{ rotations: Array(20).fill(["x"]) }], true), "20 rotations");
+  assert.equal(rotationCount([{ rotations: [["x"]] }], true), "1 rotation");
 });
 
 test("lostHalves : seules les rencontres dont une équipe disparaît perdent leurs scores", () => {
@@ -357,6 +365,7 @@ test("lockNotice : qui peut corriger une mi-temps validée", () => {
   const half = { done: true, doneBy: "Paul", uid: "u-paul" };
   assert.equal(lockNotice(half, "u-camille"), "Validée par Paul. Seuls Paul et l’organisateur peuvent la corriger.");
   assert.equal(lockNotice(half, "u-paul"), "Validée par Paul. Seul Paul, l’organisateur, peut la corriger.");
+  assert.equal(lockNotice(half, "u-camille", true), "Validé par Paul. Seuls Paul et l’organisateur peuvent le corriger.");
 });
 
 test("entryMatch : la rencontre d'une saisie refusée, telle que la personne l'a vue", () => {
@@ -414,7 +423,10 @@ test("countsForFirsts : rencontres complètes entre équipes 1 seulement", () =>
   const teams = buildTeams(clubs);
   const counted = generateFixtures(teams, { sameClub: true }).filter((f) => countsForFirsts(f, teams));
   assert.deepEqual(counted.map((f) => f.id), ["c0t1-c1t1", "c2t1-c0t1", "c2t1-c1t1"]);
-  assert.equal(countsForFirsts({ ...counted[0], mode: "half1" }, teams), false);
+  const half = { ...counted[0], mode: "half1" };
+  assert.equal(countsForFirsts(half, teams), false);
+  assert.equal(countsForFirsts(half, teams, true), true, "match sec");
+  assert.equal(countsForFirsts({ ...half, mode: "off" }, teams, true), false);
 });
 
 test("playOrder : chaque rencontre une fois, à sa première apparition ; supprimées exclues", () => {
@@ -510,9 +522,10 @@ Champs : pas encore de match
 
 Classement « Général à la moyenne »
 2 matchs sur 8 terminés.
+Une rencontre d’une seule mi-temps compte pour un demi-match.
 1er Noisy-le-Grand 1 : moyenne 3,00, 3 pts, 1 joué (1 G, 0 N, 0 P), essais 3-2, diff +1
-2e Noisy-le-Grand 2 : moyenne 1,00, 1 pt, 1 joué (0 G, 1 N, 0 P), essais 0-0, diff 0
-2e Champs : moyenne 1,00, 1 pt, 1 joué (0 G, 1 N, 0 P), essais 0-0, diff 0
+2e Noisy-le-Grand 2 : moyenne 1,00, 0,5 pt, 0,5 joué (0 G, 0,5 N, 0 P), essais 0-0, diff 0
+2e Champs : moyenne 1,00, 0,5 pt, 0,5 joué (0 G, 0,5 N, 0 P), essais 0-0, diff 0
 4e Neuilly 1 : moyenne 0,00, 0 pt, 1 joué (0 G, 0 N, 1 P), essais 2-3, diff −1
 Neuilly 2 : pas encore de match
 
@@ -542,6 +555,228 @@ test("recapText : plateau terminé à une équipe par club, un seul classement, 
   assert.match(text, /\n\nClassement\nLes 3 matchs sont terminés\.\n1er /);
   assert.doesNotMatch(text, /moyenne|en cours|à jouer|Ne comptent pas/);
   assert.equal(text.match(/ : 1-0, 0-0 → 1-0/g).length, 3);
+});
+
+// --- Match sec : une seule période par rencontre ---
+
+const once = generateFixtures(buildTeams(clubs), { sameClub: false, matchSec: true });
+
+test("formatCount : une décimale seulement si nécessaire", () => {
+  assert.deepEqual([0, 3, 2.5, 0.5, 10.5].map(formatCount), ["0", "3", "2,5", "0,5", "10,5"]);
+});
+
+test("switchFormat : chaque rencontre passe en match sec, puis le programme aller-retour revient", () => {
+  const sec = switchFormat(fixtures, fixtures, once);
+  assert.deepEqual(sec, { fixtures: once, lost: false });
+  assert.deepEqual(switchFormat(sec.fixtures, once, fixtures), { fixtures, lost: false });
+});
+
+test("switchFormat : rencontres supprimées et ordre choisi gardés, dans les deux sens", () => {
+  const adjusted = moveFixture(setFixtureChoice(fixtures, "c0t2-c1t2", "off"), "c0t1-c1t1", 1);
+  const sec = switchFormat(adjusted, fixtures, once);
+  assert.deepEqual(ids(sec.fixtures), ids(adjusted));
+  assert.deepEqual(sec.fixtures.filter((f) => f.mode !== "half1").map((f) => `${f.id}:${f.mode}`), ["c0t2-c1t2:off"]);
+  assert.equal(sec.lost, false);
+  assert.deepEqual(switchFormat(sec.fixtures, once, fixtures), { fixtures: adjusted, lost: false });
+});
+
+test("switchFormat : un « Complet » choisi à la main ne survit pas au match sec, et c'est signalé", () => {
+  const mixed = setFixtureChoice(once, "c0t1-c1t1", "full");
+  assert.equal(isMatchSec(mixed), false);
+  assert.deepEqual(switchFormat(mixed, fixtures, once), { fixtures: once, lost: false }, "déjà complet dans la proposition");
+  const chosen = setFixtureChoice(fixtures, "c2t1-c0t2", "full");
+  assert.deepEqual(switchFormat(chosen, fixtures, once), { fixtures: once, lost: true });
+});
+
+test("carryAdjustments en match sec : aucune paire de demies, l'ordre choisi reste", () => {
+  const adjusted = moveFixture(once, once[0].id, 1);
+  const after = generateFixtures(buildTeams(clubs), { sameClub: true, matchSec: true });
+  const { fixtures: kept, lost } = carryAdjustments(adjusted, once, after);
+  assert.deepEqual(ids(kept).slice(0, 3), ids(adjusted).slice(0, 3));
+  assert.ok(kept.every((f) => f.mode === "half1"));
+  assert.equal(lost, false);
+});
+
+test("buildProgram en match sec : une seule série, sans titre de mi-temps", () => {
+  const program = buildProgram({ fixtures: once, terrains: 2 });
+  assert.deepEqual(program.map(({ half, title, note }) => [half, title, note]), [["h1", "", ""]]);
+  assert.equal(program[0].rotations.flat().length, 8);
+  const { count, total } = programDuration(program, {}, 10);
+  assert.deepEqual([count, total], [5, { min: 62, max: 70 }], "une période par rotation");
+  // Demies des deux séries, sans rencontre complète : chaque score garde sa place.
+  const both = fixtures.map((f) => (f.mode === "full" ? { ...f, mode: "off" } : f));
+  assert.deepEqual(buildProgram({ fixtures: both, terrains: 1 }).map(({ half, title }) => [half, title]), [["h1", ""], ["h2", ""]]);
+  const off = once.map((f) => ({ ...f, mode: "off" }));
+  assert.equal(buildProgram({ fixtures: off, terrains: 1 })[0].title, "Première série");
+});
+
+test("progressText et halfTitle : « match » en match sec", () => {
+  assert.equal(progressText({ done: 0, total: 8 }), "0 mi-temps validée sur 8");
+  assert.equal(progressText({ done: 0, total: 8 }, true), "0 match validé sur 8");
+  assert.equal(progressText({ done: 2, total: 8 }, true), "2 matchs validés sur 8");
+  assert.equal(halfTitle(once, "h1"), "Match");
+  assert.equal(halfTitle(fixtures, "h2"), "2e mi-temps");
+});
+
+test("refusalMessage en match sec : pas de mi-temps", () => {
+  assert.equal(
+    refusalMessage({ match: "Champs – Noisy 1", half: "h1", doneBy: "Paul", reason: "…", matchSec: true }),
+    "Votre saisie sur Champs – Noisy 1 n’a pas été enregistrée : match validé par Paul.",
+  );
+});
+
+test("scoreChanges : aller-retour vers match sec, puis retour", () => {
+  const half = validated(1, 0);
+  const plateau = {
+    ...newPlateau(base, "o", "p", 1),
+    scores: { "c0t1-c1t1": { h1: half, h2: half }, "c2t1-c0t2": { h1: half }, "c2t1-c1t2": { h2: validated(3, 0) }, "c0t2-c1t2": { h2: half } },
+  };
+  const sec = applyConfig(plateau, { ...base, fixtures: once.map((f) => (f.id === "c0t2-c1t2" ? { ...f, mode: "off" } : f)) });
+  assert.deepEqual(scoreChanges(plateau, sec), {
+    replay: [{ fixtureId: "c2t1-c1t2", a: 3, b: 0 }], // jouée en 2e série : son score reste dans h2
+    swapped: [],
+    returned: 0,
+    hidden: 2, // la 2e mi-temps de c0t1-c1t1 et ce score ; la rencontre supprimée est annoncée à part
+    unfinished: 0,
+  });
+  assert.deepEqual(lostHalves(plateau, sec), []);
+  const back = applyConfig(sec, { ...base, fixtures });
+  assert.deepEqual(back.scores, plateau.scores, "tout revient, à la même place");
+  assert.deepEqual(scoreChanges(sec, back), { replay: [], swapped: [], hidden: 0, returned: 2, unfinished: 0 }, "les 2es mi-temps déjà saisies recomptent");
+});
+
+test("scoreChanges : match sec vers aller-retour, les matchs terminés attendent leur 2e mi-temps", () => {
+  const scores = { "c0t1-c1t1": { h1: validated(2, 1) }, "c2t1-c0t2": { h1: validated(1, 0) }, "c2t1-c1t2": { h1: validated(0, 4) } };
+  const plateau = { ...newPlateau({ ...base, fixtures: once }, "o", "p", 1), scores };
+  assert.deepEqual(scoreChanges(plateau, applyConfig(plateau, { ...base, fixtures })), {
+    replay: [{ fixtureId: "c2t1-c1t2", a: 0, b: 4 }],
+    swapped: [],
+    returned: 0,
+    hidden: 1,
+    unfinished: 1,
+  });
+});
+
+test("scoreChanges : une demie de 2e série ressaisie en match sec, l'ancien score reprend sa place", () => {
+  const scores = { "c2t1-c1t2": { h1: validated(0, 1), h2: validated(1, 2) } };
+  const plateau = { ...newPlateau({ ...base, fixtures: once }, "o", "p", 1), scores };
+  const after = applyConfig(plateau, { ...base, fixtures });
+  assert.deepEqual(scoreChanges(plateau, after), {
+    replay: [],
+    swapped: [{ fixtureId: "c2t1-c1t2", a: 0, b: 1, next: { half: "h2", a: 1, b: 2, done: true } }],
+    hidden: 1,
+    returned: 0,
+    unfinished: 0,
+  });
+  assert.deepEqual(after.scores, scores, "aucun score ne bouge");
+  // La rencontre change aussi de sens : les deux scores se lisent dans le sens d'avant.
+  const turned = fixtures.map((f) => (f.id === "c2t1-c1t2" ? { id: "c1t2-c2t1", a: "c1t2", b: "c2t1", mode: "half2" } : f));
+  assert.deepEqual(scoreChanges(plateau, applyConfig(plateau, { ...base, fixtures: turned })).swapped[0].next, { half: "h2", a: 1, b: 2, done: true });
+});
+
+// Un plateau match sec dont tous les matchs sont validés, puis des équipes qui changent (previous : voir teamRenumbering).
+function changeTeams(before, after, { sameTeams, removed = null, origins }) {
+  const proposed = (list) => generateFixtures(buildTeams(list), { sameClub: false, matchSec: true });
+  const plateau = newPlateau({ ...base, clubs: before, fixtures: proposed(before) }, "o", "p", 1);
+  plateau.scores = Object.fromEntries(plateau.config.fixtures.map(({ id }, index) => [id, { h1: validated(index % 4, index % 3) }]));
+  const [chosen, old] = [plateau.config.fixtures, proposed(before)].map((list) => (removed === null ? list : removeClubFrom(list, removed)));
+  const { fixtures: next } = carryAdjustments(chosen, old, proposed(after));
+  assert.ok(next.every((f) => f.mode === "half1"), "une seule période, anciennes et nouvelles");
+  const previous = { clubs: before, origins };
+  const changed = applyConfig(plateau, { ...base, clubs: after, fixtures: next, previous });
+  const renumber = teamRenumbering(plateau, { clubs: after, previous });
+  assert.deepEqual(scoreChanges(plateau, changed, renumber), { replay: [], swapped: [], hidden: 0, returned: 0, unfinished: 0 });
+  // Classement des équipes gardées sur leurs seuls matchs communs : le même avant et après.
+  const figures = ({ config, scores }, wanted) => {
+    const teams = buildTeams(config.clubs);
+    const own = config.fixtures.filter(({ a, b }) => wanted.includes(a) && wanted.includes(b));
+    return Object.fromEntries(
+      computeStandings(teams, own, scores, "all")
+        .filter((row) => wanted.includes(row.team.id))
+        .map(({ team, ...row }) => [team.id, row]),
+    );
+  };
+  const then = figures(plateau, sameTeams);
+  assert.ok(Object.values(then).every((row) => row.played > 0));
+  const now = figures(changed, sameTeams.map(renumber));
+  for (const id of sameTeams) assert.deepEqual(now[renumber(id)], then[id], id);
+  return { plateau, changed };
+}
+
+test("match sec avec scores : un club ajouté, chaque match joué garde sa période et compte pareil", () => {
+  const { plateau, changed } = changeTeams(bigClubs.slice(0, 3), bigClubs.slice(0, 4), {
+    sameTeams: ["c0t1", "c0t2", "c1t1", "c1t2", "c2t1"],
+    origins: [0, 1, 2, null],
+  });
+  assert.deepEqual(changed.scores, plateau.scores);
+  assert.deepEqual(computeStandings(buildTeams(plateau.config.clubs), changed.config.fixtures, changed.scores, "all"), computeStandings(buildTeams(plateau.config.clubs), plateau.config.fixtures, plateau.scores, "all"));
+});
+
+test("match sec avec scores : une seconde équipe, les matchs joués gardent période et classement", () => {
+  const more = clubs.map((club) => ({ ...club, teams: 2 })); // la rencontre de Champs change de sens
+  changeTeams(clubs, more, { sameTeams: ["c0t1", "c0t2", "c1t1", "c1t2", "c2t1"], origins: [0, 1, 2] });
+});
+
+test("match sec avec scores : un club retiré, les matchs des autres gardent période et classement", () => {
+  changeTeams(bigClubs, bigClubs.filter((_, index) => index !== 3), {
+    removed: 3,
+    sameTeams: ["c0t1", "c0t2", "c1t1", "c1t2", "c2t1", "c4t1"],
+    origins: [0, 1, 2, 4],
+  });
+});
+
+test("tout passé à « Une mi-temps » : match sec ; une demie jouée en 2e série garde sa place si les équipes changent", () => {
+  const byHand = fixtures.reduce((list, { id }) => setFixtureChoice(list, id, "half"), fixtures);
+  assert.equal(isMatchSec(byHand), true);
+  const after = generateFixtures(buildTeams(bigClubs.slice(0, 4)), { sameClub: false, matchSec: true });
+  const { fixtures: kept } = carryAdjustments(byHand, once, after);
+  assert.equal(kept.find((f) => f.id === "c2t1-c1t2").mode, "half2");
+  assert.deepEqual(switchFormat(byHand, once, fixtures), { fixtures, lost: false }, "« Aller-retour » rend la proposition");
+});
+
+test("standingRanks : égalité à la moyenne entre un match et un match et demi", () => {
+  const squad = [..."ABXYZ"].map((id) => ({ id, isFirst: true }));
+  const list = [["A", "X", "full"], ["A", "Y", "half1"], ["B", "Z", "full"]].map(([a, b, mode]) => ({ id: a + b, a, b, mode }));
+  const sheet = {
+    AX: { h1: validated(2, 0), h2: validated(0, 0) },
+    AY: { h1: validated(1, 0) },
+    BZ: { h1: validated(1, 0), h2: validated(1, 0) },
+  };
+  const rows = computeStandings(squad, list, sheet, "all");
+  const a = rows.find((row) => row.team.id === "A");
+  assert.deepEqual([a.played, a.pts, a.avg, a.diff], [1.5, 4.5, 3, 3]);
+  assert.deepEqual(rows.map((row, index) => `${standingRanks(rows, "all")[index]}${row.team.id}`), ["1A", "1B", "3X", "3Y", "3Z"]);
+});
+
+test("plateauStandings : le demi-match n'est expliqué que s'il y en a un", () => {
+  const plateau = savedPlateau([2, 2, 1]);
+  assert.match(plateauStandings(plateau).halfMatchNote, /demi-match/);
+  assert.equal(plateauStandings(savedPlateau([2, 2, 2])).halfMatchNote, "");
+  const sec = { ...plateau, config: { ...plateau.config, fixtures: once } };
+  const { halfMatchNote, matchSec, tables } = plateauStandings(sec);
+  assert.deepEqual([halfMatchNote, matchSec], ["", true]);
+  assert.deepEqual(tables.map(({ progress }) => progress), ["0 match sur 3 terminé.", "0 match sur 8 terminé."]);
+});
+
+test("teamForm en match sec : les rencontres entre équipes 1 y figurent", () => {
+  const plateau = savedPlateau([1, 1, 1], undefined, { "c0t1-c1t1": { h1: validated(2, 1) } });
+  plateau.config.fixtures = plateau.config.fixtures.map((f) => ({ ...f, mode: "half1" }));
+  assert.deepEqual(Object.fromEntries(teamForm(plateau, "firsts")), { c0t1: ["won"], c1t1: ["lost"], c2t1: [] });
+});
+
+test("recapText en match sec : un score par rencontre, aucune mi-temps", () => {
+  const plateau = savedPlateau([2, 2, 1], undefined, {
+    "c0t1-c1t1": { h1: validated(2, 1) },
+    "c0t2-c1t2": { h1: { a: 1, b: 0, done: false } },
+  });
+  plateau.config.fixtures = once;
+  const text = recapText(plateau, NOW);
+  assert.match(text, /\n1 match sur 3 terminé\.\n1er Noisy-le-Grand 1 : 3 pts, 1 joué \(1 G, 0 N, 0 P\)/);
+  assert.match(text, /\nNoisy-le-Grand 1 – Neuilly 1 : 2-1\n/);
+  assert.match(text, /\nNoisy-le-Grand 2 – Neuilly 2 : 1-0 en cours\n/);
+  assert.match(text, /\nChamps – Neuilly 2 : à jouer\n/);
+  assert.match(text, /\n\n« Équipes 1 » ne compte que les matchs entre équipes 1\.$/);
+  assert.doesNotMatch(text, /mi-temps|→|Ne comptent pas/);
 });
 
 // --- Durée estimée ---

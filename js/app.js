@@ -6,6 +6,7 @@
 // Les écrans importent ce module et réciproquement : ils ne doivent s'en servir que dans
 // leurs fonctions, jamais au chargement.
 
+import { isMatchSec } from "./standings.js";
 import { SignInRefused, canDelete, initStore, isDeleted, isUnreadable, onConnection, onRejected, onReloadNeeded, watchPlateau } from "./store.js";
 import { FIRST_NAME_MAX, cleanFirstName, deletedMessage, entryMatch, escapeHtml as esc, parseRoute, refusalMessage } from "./ui-helpers.js";
 import { ADMIN_ACTIONS, openAdmin, renderAdmin, submitAdminLogin } from "./screens/admin.js";
@@ -14,7 +15,7 @@ import { REMOVE_ACTIONS, renderHome } from "./screens/home.js";
 import { MATCHES_ACTIONS, renderMatches } from "./screens/matchs.js";
 import { SHARE_ACTIONS, loadQrLibrary, renderShare } from "./screens/partage.js";
 import { RESULTS_ACTIONS, renderResults } from "./screens/resultats.js";
-import { SCORING_ACTIONS, renderScoring } from "./screens/saisie.js";
+import { SCORING_ACTIONS, hasUnsavedDraft, renderScoring, settleDraft } from "./screens/saisie.js";
 import { SETUP_ACTIONS, draftFrom, newDraft, onMinutesInput, onNameInput, renderSetup, submitSetup } from "./screens/setup.js";
 
 const FIRST_NAME = "prenom";
@@ -31,7 +32,7 @@ export const app = {
   plateau: undefined, // undefined : en chargement ; null : introuvable ou illisible
   draft: null, // mise en place en cours de modification
   stopWatching: null,
-  openedFromList: false, // la saisie a été ouverte depuis la liste des matchs
+  openedFromList: false, // la liste des matchs est juste avant cette page dans l'historique
   wasOpen: false, // le plateau de l'adresse a été affiché depuis son ouverture
   removing: null, // identifiant du plateau que l'utilisateur est en train de supprimer
 };
@@ -93,6 +94,8 @@ function syncChildren(target, source) {
   current.slice(wanted.length).forEach((node) => node.remove());
 }
 
+const isList = (route, id) => route.screen === "matchs" && route.id === id;
+
 function onRoute() {
   const route = parseRoute(location.hash);
   if (dialog.open) dialog.close();
@@ -103,8 +106,10 @@ function onRoute() {
     app.plateau = undefined;
     app.wasOpen = false;
   }
-  if (route.screen === "saisie") app.openedFromList = app.route.screen === "matchs" && app.route.id === route.id;
-  app.route = route;
+  // Chaque page de l'historique retient si la liste de ce plateau est juste avant elle. Sans état : nouvelle page.
+  if (!history.state) history.replaceState({ fromList: isList(app.route, route.id) }, "");
+  app.openedFromList = history.state.fromList;
+  app.route = { ...route, url: location.hash };
   if (route.screen === "new") app.draft = newDraft();
   if (route.screen === "setup" && isOwner(app.plateau)) app.draft = draftFrom(app.plateau);
   show();
@@ -123,12 +128,39 @@ function onPlateauShown() {
   if (current && screen.querySelector("[data-state=done]")) current.scrollIntoView({ block: "center" });
 }
 
+// L'adresse a changé : bouton Retour du téléphone, lien, adresse tapée. Tant qu'une correction n'est ni validée
+// ni annulée, l'écran reste affiché ; si l'on y reste, il retrouve son adresse.
+async function onHashChange() {
+  if (app.route.screen === "saisie" && location.hash === app.route.url) return; // adresse retrouvée
+  if (hasUnsavedDraft() && !(await settleDraft())) {
+    restoreUrl();
+    return;
+  }
+  ignoreTaps(400, "screen");
+  onRoute();
+}
+
+// Nouvelle page (adresse tapée) : on la quitte par où l'on est venu. Page déjà vue (bouton Retour) : la saisie
+// reprend sa place juste après elle.
+function restoreUrl() {
+  const { id, url } = app.route;
+  if (location.hash === url) return;
+  if (history.state) history.pushState({ fromList: isList(parseRoute(location.hash), id) }, "", url);
+  else history.back();
+  app.openedFromList = history.state?.fromList ?? app.openedFromList;
+}
+
+// Les liens hors de l'écran de saisie (en-tête, menu, onglets) : la question est posée avant de partir.
+async function leaveByLink(link) {
+  if (await settleDraft()) location.hash = link.hash;
+}
+
 // Une touche doublée ne doit pas atteindre le bouton qui vient d'apparaître sous le doigt.
-// scope : "screen" (tout, onglets compris) ou "actionbar" (les boutons du bas seulement).
+// scope : "screen" (tout, onglets compris) ou "actionbar" (les boutons du bas seulement, sauf si tout l'est déjà).
 let quietTimer;
 export function ignoreTaps(duration, scope) {
   clearTimeout(quietTimer);
-  document.body.dataset.quiet = scope;
+  if (document.body.dataset.quiet !== "screen") document.body.dataset.quiet = scope;
   quietTimer = setTimeout(() => delete document.body.dataset.quiet, duration);
 }
 
@@ -140,6 +172,7 @@ function filterTap(event) {
 }
 
 function onPlateau(plateau) {
+  if (!plateau) app.route.draft = null; // plus rien à corriger, ni à demander en partant
   if (!plateau && app.removing === app.route.id && isDeleted(app.removing)) return; // retour à l'accueil imminent
   const wasShown = Boolean(app.plateau);
   const editing = plateau && app.draft;
@@ -343,8 +376,10 @@ export function reportRefusal({ plateauId, deletedPlateau, fixtureId, clubs, key
     showToast(plateauId, deletedMessage(deletedPlateau));
     return;
   }
-  const match = entryMatch(plateauById(plateauId), { fixtureId, clubs, keys });
-  showToast(`${plateauId}/${match}/${half}`, refusalMessage({ match, half, reason, doneBy }));
+  const plateau = plateauById(plateauId);
+  const match = entryMatch(plateau, { fixtureId, clubs, keys });
+  const matchSec = Boolean(plateau) && isMatchSec(plateau.config.fixtures);
+  showToast(`${plateauId}/${match}/${half}`, refusalMessage({ match, half, reason, doneBy, matchSec }));
 }
 
 // Une coupure sans déconnexion franche met du temps à se voir : une saisie qui attend
@@ -381,6 +416,11 @@ tabs.addEventListener("click", filterTap, true);
 document.addEventListener("click", (event) => {
   if (!event.target.closest(".menu summary")) closeMenu();
   const control = event.target.closest("[data-action]");
+  const link = event.target.closest(`a[href^="#"]`);
+  if (link && !control && hasUnsavedDraft()) {
+    event.preventDefault();
+    leaveByLink(link);
+  }
   if (!control) return;
   // Safari ne donne pas le focus au bouton touché.
   control.focus({ preventScroll: true });
@@ -507,10 +547,7 @@ async function start() {
     return;
   }
   watchConnection();
-  window.addEventListener("hashchange", () => {
-    ignoreTaps(400, "screen");
-    onRoute();
-  });
+  window.addEventListener("hashchange", onHashChange);
   onRoute();
 }
 

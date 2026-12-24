@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PALETTE } from "../../js/fixtures.js";
-import { applyConfig, newPlateau } from "../../js/state.js";
+import { applyConfig, applyToHalf, newPlateau, setDone } from "../../js/state.js";
 import { canRead, canWrite, getAt, setAt } from "./evaluator.mjs";
 
 const clubs = [
@@ -255,6 +255,20 @@ test("mi-temps validée : seuls son validateur et le créateur la modifient", ()
   allowed(locked, HALF, { ...open(1, 0), uid: "paul" }, "paul");
   allowed(locked, HALF, validated(2, 0, "paul"), "camille");
   allowed(locked, HALF, { ...open(2, 0), uid: "camille" }, "camille");
+});
+
+test("corriger une mi-temps validée, telle que l'appli l'écrit : son validateur et l'organisateur, pas un tiers", () => {
+  const half = validated(1, 0, "paul");
+  const locked = setAt(db, HALF, half);
+  const op = { type: "correct", a: 2, b: 3, from: half, at: 9 };
+  for (const [uid, by] of [["paul", "Paul"], ["camille", "Camille"]]) {
+    const corrected = applyToHalf(half, { ...op, by }, uid, "camille");
+    assert.deepEqual(corrected, { a: 2, b: 3, done: true, by, at: 9, uid, doneBy: by });
+    allowed(locked, HALF, corrected, uid);
+    allowed(locked, HALF, setDone(half, false, by, uid, 9), uid); // annuler la validation
+  }
+  for (const uid of ["lea", "paul"]) refused(locked, HALF, { a: 2, b: 3, done: true, by: "Léa", at: 9, uid, doneBy: "Léa" }, "lea");
+  refused(locked, HALF, setDone(half, false, "Léa", "lea", 9), "lea");
 });
 
 test("changer la mise en place retourne un score validé par un autre", () => {

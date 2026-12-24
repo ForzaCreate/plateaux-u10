@@ -22,6 +22,7 @@ import {
   locateOp,
   normalizePlateau,
 } from "./state.js";
+import { isMatchSec } from "./standings.js";
 import { halfProgress, plateauName } from "./ui-helpers.js";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.14.1";
@@ -589,6 +590,7 @@ function summarize(id, raw) {
     createdAt: isDate(raw.createdAt) ? raw.createdAt : null,
     doneHalves: done,
     totalHalves: total,
+    matchSec: Boolean(plateau) && isMatchSec(plateau.config.fixtures),
     clubs: plateau ? plateau.config.clubs.map((club) => club.name) : [],
     isOwn: raw.owner === uid,
   };
@@ -636,8 +638,14 @@ export function markDone(id, fixtureId, half, done, by) {
   return submit(id, { type: "done", fixtureId, half, done, by });
 }
 
+// Enregistre en une fois le score corrigé d'une mi-temps validée. from : la mi-temps d'où part la correction ;
+// si elle a changé entre-temps, la correction est refusée.
+export function correctHalf(id, fixtureId, half, { a, b, from }, by) {
+  return submit(id, { type: "correct", fixtureId, half, a, b, from, by });
+}
+
 // Résolue quand la saisie est enregistrée, ou mise à l'abri dans la file si le
-// réseau manque ; rejetée si la mi-temps est verrouillée.
+// réseau manque ; rejetée si la mi-temps est verrouillée, ou a changé sous une correction.
 async function submit(id, input) {
   const plateau = currentPlateau(id);
   if (!plateau) throw new StoreError(NOT_FOUND);
@@ -790,7 +798,7 @@ function send(op) {
   });
 }
 
-// Vrai si la transaction est enregistrée, faux si la mi-temps est verrouillée ou l'écriture refusée.
+// Vrai si la transaction est enregistrée, faux si applyToHalf refuse la saisie ou si le serveur refuse l'écriture.
 async function writeHalf(target, owner) {
   try {
     const { committed } = await remote.runTransaction(
