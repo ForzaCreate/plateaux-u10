@@ -25,6 +25,7 @@
           },
           "terrains": { ".validate": "newData.val() === 1 || newData.val() === 2" },
           "sameClub": { ".validate": "newData.isBoolean()" },
+          "halfMinutes": { ".validate": "newData.isNumber() && newData.val() >= 3 && newData.val() <= 20 && newData.val() % 1 === 0" },
           "fixtures": {
             ".validate": "newData.hasChildren(['0'])",
             "$index": {

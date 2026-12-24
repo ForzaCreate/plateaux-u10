@@ -20,7 +20,7 @@ export function renderHome() {
   return `
     <section class="hero" data-size="${items.length > 0 ? "short" : "tall"}">
       <div class="page">
-        <h1>Trois clubs, un plateau</h1>
+        <h1>Plateau EDR</h1>
         <p>Choisissez les équipes, l’appli prépare les rencontres.</p>
         <a class="button button-primary" href="#/nouveau">Nouveau plateau</a>
       </div>

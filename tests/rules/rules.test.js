@@ -1,6 +1,7 @@
 // Règles de sécurité de la base : npm run test:rules
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { PALETTE } from "../../js/fixtures.js";
 import { applyConfig, newPlateau } from "../../js/state.js";
 import { canRead, canWrite, getAt, setAt } from "./evaluator.mjs";
@@ -261,4 +262,28 @@ test("changer la mise en place retourne un score validé par un autre", () => {
   const next = applyConfig(getAt(scored, PLATEAU), { ...config, clubs: clubs.map((club) => ({ ...club, teams: 2 })) });
   assert.equal(next.scores["c0t1-c2t1"].h1.b, 3);
   allowed(scored, PLATEAU, next, "camille");
+});
+
+// --- Durée d'une mi-temps ---
+
+const { rules: oldRules } = JSON.parse(readFileSync(new URL("regles-avant-duree.json", import.meta.url)));
+
+test("durée d'une mi-temps : facultative, entière, de 3 à 20 minutes, réservée au créateur", () => {
+  for (const halfMinutes of [undefined, 3, 7, 20]) {
+    allowed({}, PLATEAU, newPlateau({ ...config, halfMinutes }, "camille", "p", 1), "camille");
+    allowed(db, PLATEAU, applyConfig(plateau, { ...plateau.config, halfMinutes }), "camille");
+  }
+  for (const halfMinutes of [2, 21, 7.5, "7", 0, -7, true, { a: 7 }]) {
+    refused({}, PLATEAU, withConfig({ halfMinutes }), "camille");
+    refused(db, `${PLATEAU}/config/halfMinutes`, halfMinutes, "camille");
+  }
+  allowed(db, `${PLATEAU}/config/halfMinutes`, 7, "camille");
+  const timed = setAt(db, PLATEAU, withConfig({ halfMinutes: 7 }));
+  for (const halfMinutes of [8, null]) refused(timed, `${PLATEAU}/config/halfMinutes`, halfMinutes, "paul");
+  allowed(timed, HALF, open(1, 0), "paul");
+});
+
+test("règles publiées avant la durée : un plateau sans durée y passe toujours, avec durée non", () => {
+  allowed({}, PLATEAU, newPlateau({ ...config, halfMinutes: null }, "camille", "p", 1), "camille", oldRules);
+  refused({}, PLATEAU, withConfig({ halfMinutes: 7 }), "camille", oldRules);
 });

@@ -142,8 +142,9 @@ test("noms : club à une équipe sans numéro", () => {
 });
 
 test("lighten éclaircit vers le blanc, formes longue et courte", () => {
-  assert.equal(lighten("#000000"), "#737373");
-  assert.equal(lighten("#f00"), "#ff7373");
+  assert.equal(lighten("#000000"), "#595959");
+  assert.equal(lighten("#f00"), lighten("#ff0000"));
+  assert.equal(lighten("#f00"), "#ff8282");
   assert.equal(lighten("#FFFFFF"), "#ffffff");
 });
 
@@ -158,4 +159,46 @@ test("palette : 10 couleurs distinctes, sans le bleu ni le vert de Noisy", () =>
   assert.equal(new Set(PALETTE).size, 10);
   assert.ok(PALETTE.every((c) => /^#[0-9a-f]{6}$/.test(c)));
   assert.ok(!PALETTE.includes(NOISY_COLORS.t1) && !PALETTE.includes(NOISY_COLORS.t2));
+});
+
+// CIELAB (blanc D65) et ΔE CIE76 : à peu près la distance que l'œil voit entre deux couleurs.
+function lab(hex) {
+  const [r, g, b] = hex
+    .slice(1)
+    .match(/../g)
+    .map((pair) => parseInt(pair, 16) / 255)
+    .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+  const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
+  const x = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
+  const y = f(0.2126729 * r + 0.7151522 * g + 0.072175 * b);
+  const z = f((0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+const deltaE = (p, q) => Math.hypot(...lab(p).map((value, i) => value - lab(q)[i]));
+
+const NAVY = "#172c48"; // --navy, style.css : les têtes d'écran et la rotation en cours
+const SHOWN = [
+  ...PALETTE.map((color) => [`${color}`, color]),
+  ...PALETTE.map((color) => [`équipe 2 de ${color}`, lighten(color)]),
+  ["Noisy 1", NOISY_COLORS.t1],
+  ["Noisy 2", NOISY_COLORS.t2],
+];
+const [closest] = SHOWN.flatMap(([p, a], i) => SHOWN.slice(0, i).map(([q, b]) => ({ pair: `${q} / ${p}`, distance: deltaE(a, b) }))).sort(
+  (p, q) => p.distance - q.distance,
+);
+
+const MIN_DISTANCE = 23; // l'ancienne palette descendait à 6,7 (noir éclairci contre gris)
+test(`palette : 22 couleurs à ΔE ≥ ${MIN_DISTANCE} ; les plus proches, ${closest.pair}, à ${closest.distance.toFixed(1)}`, () => {
+  assert.equal(SHOWN.length, 22);
+  assert.ok(closest.distance >= MIN_DISTANCE, `${closest.pair} : ${closest.distance}`);
+  for (const [name, color] of SHOWN) assert.ok(deltaE(color, NAVY) >= MIN_DISTANCE, `${name} se confond avec le marine`);
+});
+
+test("palette : chaque teinte d'équipe 2 est plus proche de son équipe 1 que de toute autre", () => {
+  for (const color of PALETTE) {
+    const own = deltaE(lighten(color), color);
+    for (const other of [...PALETTE, NOISY_COLORS.t1].filter((candidate) => candidate !== color)) {
+      assert.ok(own < deltaE(lighten(color), other), `${lighten(color)} : ${color} contre ${other}`);
+    }
+  }
 });

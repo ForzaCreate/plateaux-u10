@@ -2,6 +2,7 @@
 // SHOTS=dossier/prefixe- enregistre des captures d'écran au passage.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { launchBrowser, serveApp, until } from "./browser.mjs";
 import { createFakeFirebase, setNetwork } from "./fake-firebase.mjs";
 
@@ -42,12 +43,38 @@ async function shot(page, name, fullPage = false) {
 async function assertFits(page) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "défilement horizontal");
   const small = await page.evaluate(() =>
-    [...document.querySelectorAll("button, a, summary, label.check, input[type=text]")]
+    [...document.querySelectorAll("button, a, summary, label.check, input[type=text], select")]
       .filter((control) => control.offsetParent)
       .filter((control) => Math.min(control.getBoundingClientRect().height, control.getBoundingClientRect().width) < 55.9)
       .map((control) => control.id || control.className),
   );
   assert.deepEqual(small, [], "cibles trop petites");
+}
+
+// Les chiffres d'une colonne s'arrêtent tous au même endroit, sous leur titre : on les compare d'un coup d'œil.
+async function assertColumns(page) {
+  const tables = await page.locator(".standings table").evaluateAll((all) =>
+    all.map((table) => {
+      const content = (cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return range.getBoundingClientRect();
+      };
+      const rightEdge = (cell) => Math.round(content(cell).right * 2) / 2;
+      const lines = [...table.rows].map((row) => [...row.cells].slice(2));
+      return {
+        columns: lines[0].map((_, index) => [...new Set(lines.map((cells) => rightEdge(cells[index])))]),
+        overlaps: lines.flat().filter((cell) => content(cell).left < cell.getBoundingClientRect().left).map((cell) => cell.textContent),
+        heights: new Set([...table.tBodies[0].rows].map((row) => Math.round(row.getBoundingClientRect().height))).size,
+      };
+    }),
+  );
+  assert.ok(tables.length > 0);
+  for (const { columns, overlaps, heights } of tables) {
+    for (const edges of columns) assert.equal(edges.length, 1, `colonne décalée : ${edges}`);
+    assert.deepEqual(overlaps, [], "chiffre plus large que sa colonne");
+    assert.equal(heights, 1, "une seule ligne par équipe");
+  }
 }
 
 const pause = (page) => page.waitForTimeout(TAP_GUARD);
@@ -137,12 +164,13 @@ for (const viewport of SIZES) {
     await tab(page, "classement");
     await page.waitForSelector(".standings");
     await assertFits(page);
-    assert.deepEqual(await rowsOf(page, "[data-scope=firsts] tbody"), [
+    assert.deepEqual(await rowsOf(page, "[data-scope=firsts] tbody tr"), [
       "1 Noisy-le-Grand 1 3 1 1 0 0 3 2 +1",
       "2 Neuilly 1 0 1 0 0 1 2 3 −1",
       "– Champs 0 0 0 0 0 0 0 0",
     ]);
-    assert.match((await rowsOf(page, "[data-scope=all] tbody"))[1], /^2 (Champs|Noisy-le-Grand 2) 1,00/); // le nul validé 0-0
+    assert.match((await rowsOf(page, "[data-scope=all] tbody tr"))[1], /^2 (Champs|Noisy-le-Grand 2) 1,00/); // le nul validé 0-0
+    await assertColumns(page);
     await shot(page, `classement-${size}`, true);
 
     await tab(page, "resultats");
@@ -348,7 +376,7 @@ test("Firebase activé après coup : un plateau local reste consultable, en lect
   await page.waitForSelector(".matches");
   await tab(page, "classement");
   await page.waitForSelector(".standings");
-  assert.match((await rowsOf(page, "[data-scope=firsts] tbody"))[0], /^1 Noisy-le-Grand 1 3/);
+  assert.match((await rowsOf(page, "[data-scope=firsts] tbody tr"))[0], /^1 Noisy-le-Grand 1 3/);
   await tab(page, "resultats");
   await page.waitForSelector("#save-pdf:enabled");
   assert.equal(await page.locator("#copy-recap:enabled").count(), 1);
@@ -484,13 +512,13 @@ for (const viewport of SIZES) {
     await tab(page, "classement");
     await page.waitForSelector(".standings");
     await assertFits(page);
-    assert.deepEqual(await rowsOf(page, "[data-scope=firsts] tbody"), [
+    assert.deepEqual(await rowsOf(page, "[data-scope=firsts] tbody tr"), [
       "1 Noisy-le-Grand 1 3 1 1 0 0 3 2 +1",
       "2 Torcy 3 1 1 0 0 1 0 +1",
       "3 Champs 1 0 1 0 0 1 2 3 −1",
       "4 Neuilly 0 1 0 0 1 0 1 −1",
     ]);
-    assert.equal(await page.locator("[data-scope=all] tbody").count(), 6);
+    assert.equal(await page.locator("[data-scope=all] tbody tr").count(), 6);
     await shot(page, `classement-4-clubs-${size}`, true);
     await tab(page, "resultats");
     await page.waitForSelector(".results");
@@ -1018,6 +1046,224 @@ test("QR code : si le fichier ne répond pas, l'écran le dit et réessaie à la
   await tab(page, "matchs");
   await tab(page, "partage");
   await page.waitForSelector(".qr svg");
+});
+
+// --- Classement façon presse ---
+
+const LONG_NAMES = ["Champs-sur-Marne", "Rugby Club de Champs-sur-Marne", "Neuilly-Plaisance", "Bussy-Saint-Georges"];
+
+for (const viewport of SIZES) {
+  const size = `${viewport.width}x${viewport.height}`;
+  for (const [name, options, rows] of [
+    ["en-cours", { teams: [2, 2, 1] }, [3, 5]],
+    ["termine", { teams: [2, 2, 1], finished: true }, [3, 5]],
+    ["5-clubs", { teams: [2, 2, 2, 2, 2], names: LONG_NAMES, finished: true }, [5, 10]],
+  ]) {
+    test(`classement façon presse, ${name}, ${size} : colonnes alignées, sans défilement`, async () => {
+      const page = await newPhone({ viewport });
+      await openSavedPlateau(page, options);
+      await tab(page, "classement");
+      await page.waitForSelector(".standings");
+      await assertFits(page);
+      await assertColumns(page);
+      assert.deepEqual(await page.locator("table tbody").evaluateAll((all) => all.map((body) => body.rows.length)), rows);
+      const headings = await rowsOf(page, "thead tr");
+      assert.deepEqual(headings, ["Rang Équipe Pts J G N P E+ E− Diff", "Rang Équipe Moy. Pts J G N P E+ E− Diff"]);
+      // Le numéro d'équipe reste lisible, même quand le nom du club est coupé.
+      const hidden = await page.locator(".standing-team").evaluateAll((all) => all.filter((team) => team.scrollWidth > team.clientWidth).length);
+      assert.equal(hidden, 0);
+      const cut = await page.locator(".team-name").evaluateAll((all) => all.filter((club) => club.scrollWidth > club.clientWidth).map((club) => club.textContent));
+      assert.ok(!cut.includes("Noisy-le-Grand"), "« Noisy-le-Grand 2 » en entier");
+      await shot(page, `classement-${name}-${size}`, true);
+      await page.context().close();
+    });
+  }
+}
+
+// --- Durée estimée ---
+
+const { rules: OLD_RULES } = JSON.parse(readFileSync(new URL("../rules/regles-avant-duree.json", import.meta.url)));
+const ESTIMATE = "Durée estimée : environ 1 h 17 à 1 h 31 (8 rotations de 7 min, 3 à 5 min de battement entre deux)";
+const progressOf = (page) => textOf(page, ".progress .hint");
+const VALIDATED = { a: 0, b: 0, done: true, by: "Paul", at: 1, uid: "u-paul", doneBy: "Paul" };
+
+for (const viewport of SIZES) {
+  const size = `${viewport.width}x${viewport.height}`;
+  test(`durée estimée : choisie par l'organisateur, vue par tous, ${size}`, async () => {
+    const firebase = createFakeFirebase(browser);
+    const [{ page }, paul] = [await firebase.phone("camille", { viewport }), await firebase.phone("paul", { viewport })];
+    await fillSetup(page);
+    assert.equal(await page.inputValue("#half-minutes"), "", "rien de choisi au départ");
+    assert.equal(await page.locator("#duration").isVisible(), false);
+    await page.selectOption("#half-minutes", "7");
+    assert.equal(await page.innerText("#duration"), ESTIMATE);
+    // Suit les terrains et les rencontres supprimées.
+    await page.click("#terrains-1");
+    assert.match(await page.innerText("#duration"), /environ 2 h 17 à 2 h 43 \(14 rotations/);
+    await page.click("#terrains-2");
+    await page.click("#adjust-summary");
+    await page.click("#mode-c0t1-c1t1-off");
+    assert.notEqual(await page.innerText("#duration"), ESTIMATE);
+    await page.click("#reset");
+    assert.equal(await page.innerText("#duration"), ESTIMATE);
+    await assertFits(page);
+    await page.evaluate(() => document.querySelector("#terrains-1").scrollIntoView({ block: "start" }));
+    await shot(page, `duree-mise-en-place-${size}`);
+
+    await launchPlateau(page, "Camille");
+    const id = idOf(page);
+    assert.equal(firebase.get(`plateaux/${id}/config/halfMinutes`), 7);
+    assert.equal(await page.locator(".toast").count(), 0);
+    assert.equal(await progressOf(page), "0 mi-temps validée sur 14 Durée estimée : 1 h 17 à 1 h 31");
+    await assertFits(page);
+    await shot(page, `duree-matchs-debut-${size}`);
+    await join(paul.page, id, "Paul");
+    assert.equal(await progressOf(paul.page), "0 mi-temps validée sur 14 Durée estimée : 1 h 17 à 1 h 31");
+    assert.equal(await paul.page.locator("#edit-duration").count(), 0, "seul l'organisateur la change");
+
+    // Trois rotations terminées sur huit.
+    const played = await page
+      .locator(".series:first-child .rotation:nth-child(-n + 3) .match-link")
+      .evaluateAll((all) => all.map((link) => link.id.replace(/^match-|-h1$/g, "")));
+    for (const match of played) firebase.write(`plateaux/${id}/scores/${match}/h1`, VALIDATED);
+    for (const phone of [page, paul.page]) {
+      await until(() => progressOf(phone), "6 mi-temps validées sur 14 Durée estimée : 1 h 17 à 1 h 31 reste environ 50 min à 1 h");
+    }
+    await assertFits(page);
+    for (const [phone, name] of [[page, "reste"], [paul.page, "educateur"]]) {
+      await phone.evaluate(() => window.scrollTo(0, 0));
+      await shot(phone, `duree-matchs-${name}-${size}`);
+    }
+
+    // Changée depuis Matchs : les scores restent, l'autre téléphone suit.
+    await pause(page);
+    await page.click("#edit-duration");
+    assert.equal(await page.inputValue("#dialog-minutes"), "7");
+    await page.selectOption("#dialog-minutes", "10");
+    await shot(page, `duree-modifier-${size}`);
+    await answer(page, "confirm");
+    await until(() => progressOf(paul.page), "6 mi-temps validées sur 14 Durée estimée : 1 h 41 à 1 h 55 reste environ 1 h 05 à 1 h 15");
+    assert.equal(Object.keys(firebase.get(`plateaux/${id}/scores`)).length, 6);
+
+    // Retirée : plus d'estimation, et le champ disparaît de la base.
+    await pause(page);
+    await page.click("#edit-duration");
+    await page.selectOption("#dialog-minutes", "");
+    await answer(page, "confirm");
+    await until(() => progressOf(paul.page), "6 mi-temps validées sur 14");
+    assert.equal(firebase.get(`plateaux/${id}/config/halfMinutes`), null);
+    await until(() => page.innerText("#edit-duration"), "Estimer la durée");
+    await assertFits(page);
+    assert.deepEqual(firebase.errors, []);
+  });
+}
+
+test("durée estimée : la dernière choisie est proposée au plateau suivant", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await fillSetup(page);
+  await page.selectOption("#half-minutes", "7");
+  await launchPlateau(page, "Camille");
+  assert.match(await progressOf(page), /Durée estimée : 1 h 17 à 1 h 31$/);
+  await goHome(page);
+  await fillSetup(page);
+  assert.equal(await page.inputValue("#half-minutes"), "7");
+  assert.equal(await page.innerText("#duration"), ESTIMATE);
+});
+
+test("règles Firebase pas encore recollées : le plateau s'enregistre, la durée reste sur le téléphone de l'organisateur", async () => {
+  const firebase = createFakeFirebase(browser, { rules: OLD_RULES });
+  const [{ page }, paul] = [await firebase.phone("camille", { viewport: SIZES[1] }), await firebase.phone("paul")];
+  const warning = /^Plateau enregistré, mais la durée n’a pas pu être partagée : les règles Firebase sont à mettre à jour/;
+  // Sans durée : rien ne change, aucun message.
+  await createPlateau(page);
+  assert.equal(await page.locator(".toast").count(), 0);
+  assert.ok(firebase.get(`plateaux/${idOf(page)}`));
+
+  await goHome(page);
+  await fillSetup(page);
+  await page.selectOption("#half-minutes", "7");
+  await page.click("[type=submit]");
+  await page.waitForSelector(".matches");
+  const id = idOf(page);
+  assert.match(await textOf(page, ".toast p"), warning);
+  await shot(page, "duree-regles-anciennes-360x600");
+  assert.deepEqual(Object.keys(firebase.get(`plateaux/${id}/config`)).sort(), ["clubs", "fixtures", "sameClub", "terrains"]);
+  assert.equal(await progressOf(page), "0 mi-temps validée sur 14 Durée estimée : 1 h 17 à 1 h 31 sur ce téléphone seulement");
+  await page.click(".toast button");
+  await assertFits(page);
+  await shot(page, "duree-non-partagee-360x600");
+  await join(paul.page, id, "Paul");
+  assert.equal(await progressOf(paul.page), "0 mi-temps validée sur 14");
+
+  // Un autre changement de la mise en place passe aussi, et l'estimation le suit.
+  await page.goto(`${app.url}#/p/${id}/setup`);
+  await page.waitForSelector("#setup");
+  await pause(page);
+  assert.equal(await page.inputValue("#half-minutes"), "7");
+  await page.click("#terrains-1");
+  await page.click("[type=submit]");
+  await page.waitForSelector(".matches");
+  assert.equal(firebase.get(`plateaux/${id}/config/terrains`), 1);
+  assert.match(await textOf(page, ".toast p"), warning);
+  assert.match(await progressOf(page), /2 h 17 à 2 h 43 sur ce téléphone seulement$/);
+
+  // Règles recollées : la durée se partage au prochain enregistrement.
+  firebase.rules = undefined;
+  await pause(page);
+  await page.click("#edit-duration");
+  await answer(page, "confirm");
+  await until(() => firebase.get(`plateaux/${id}/config/halfMinutes`), 7);
+  for (const phone of [page, paul.page]) {
+    await until(() => progressOf(phone), "0 mi-temps validée sur 14 Durée estimée : 2 h 17 à 2 h 43");
+  }
+  assert.deepEqual(firebase.errors, []);
+});
+
+// --- Couleurs et nom de l'appli ---
+
+test("palette : couleurs nommées ; celle d'un plateau d'avant reste proposée et choisie", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await page.goto(app.url);
+  await page.waitForSelector(".hero");
+  const owner = await page.evaluate(() => localStorage.getItem("uid-local"));
+  await openSavedPlateau(page, { teams: [2, 2, 1], owner }); // couleurs de l'ancienne palette
+  await page.goto(`${app.url}#/p/p1/setup`);
+  await page.waitForSelector("#setup");
+  await pause(page);
+  const former = page.locator("#color-1-10");
+  const state = await former.evaluate((swatch) => ["data-value", "aria-pressed", "aria-label"].map((name) => swatch.getAttribute(name)));
+  assert.deepEqual(state, ["#b91c1c", "true", "Couleur d’origine"]);
+  assert.equal(await page.locator("#club-1 .swatch[aria-pressed=true]").count(), 1);
+  await page.click("#color-1-5");
+  assert.equal(await former.getAttribute("aria-pressed"), "false", "toujours là si on hésite");
+  await page.click("#color-1-10");
+  assert.equal(await former.getAttribute("aria-pressed"), "true");
+  await assertFits(page);
+
+  await page.goto(`${app.url}#/nouveau`);
+  await page.waitForSelector("text=Nouveau plateau");
+  const labels = await page.locator("#club-1 .swatch").evaluateAll((all) => all.map((swatch) => swatch.getAttribute("aria-label")));
+  assert.deepEqual(labels, [
+    "Rouge", "Orange", "Jaune, déjà prise par un autre club", "Violet", "Rose", "Turquoise", "Vert pomme", "Bordeaux", "Marron", "Noir",
+  ]);
+  await pause(page);
+  await page.click("#teams-1-2");
+  for (const viewport of SIZES) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => document.querySelector("#club-1").scrollIntoView({ block: "start" }));
+    await shot(page, `couleurs-${viewport.width}x${viewport.height}`);
+  }
+});
+
+test("nom de l'appli : « Plateau EDR »", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await page.goto(app.url);
+  await page.waitForSelector(".hero");
+  assert.equal(await page.title(), "Plateau EDR – RC Noisy-le-Grand");
+  assert.match(await textOf(page, ".brand"), /Plateau EDR ?RC Noisy-le-Grand$/i);
+  assert.match(await textOf(page, ".hero h1"), /^Plateau EDR$/i);
+  const manifest = await page.evaluate(async () => (await fetch("manifest.webmanifest")).json());
+  assert.deepEqual([manifest.name, manifest.short_name], ["Plateau EDR – RC Noisy-le-Grand", "Plateau EDR"]);
 });
 
 test("aucune erreur JavaScript pendant ces parcours", () => assert.deepEqual(errors, []));

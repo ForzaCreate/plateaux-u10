@@ -3,31 +3,42 @@
 export const NOISY_COLORS = { t1: "#0072cf", t2: "#15803d" };
 
 // Couleurs proposées aux autres clubs.
+// Les plus éloignées possible à l'œil les unes des autres, de leur teinte d'équipe 2 (lighten), du bleu et du
+// vert de Noisy : tests/fixtures.test.js mesure la distance minimale. À vérifier là avant d'en changer une.
 export const PALETTE = [
-  "#b91c1c", // rouge
-  "#ea580c", // orange
-  "#facc15", // jaune
-  "#7e22ce", // violet
-  "#db2777", // rose
-  "#0891b2", // turquoise
-  "#831843", // bordeaux
-  "#78350f", // marron
-  "#111827", // noir
-  "#6b7280", // gris
+  "#c01122", // rouge
+  "#f26a1b", // orange
+  "#f2c200", // jaune
+  "#a000d7", // violet
+  "#fb2596", // rose
+  "#0fa3b1", // turquoise
+  "#56a80f", // vert pomme
+  "#560522", // bordeaux
+  "#633803", // marron
+  "#000000", // noir
 ];
 
-const LIGHTEN_RATIO = 0.45;
-
-// Mélange la couleur (#rgb ou #rrggbb) avec du blanc ; renvoie #rrggbb.
-export function lighten(hex) {
+// Rouge, vert et bleu d'une couleur #rgb ou #rrggbb, de 0 à 255.
+function channels(hex) {
   let digits = hex.slice(1);
   if (digits.length === 3) digits = [...digits].map((d) => d + d).join("");
-  const channels = digits.match(/../g).map((pair) => {
-    const value = parseInt(pair, 16);
-    const light = Math.round(value + (255 - value) * LIGHTEN_RATIO);
-    return light.toString(16).padStart(2, "0");
-  });
-  return `#${channels.join("")}`;
+  return digits.match(/../g).map((pair) => parseInt(pair, 16));
+}
+
+// Luminance relative, de 0 (noir) à 1 (blanc).
+export function luminance(hex) {
+  const [r, g, b] = channels(hex)
+    .map((value) => value / 255)
+    .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// Teinte de l'équipe 2 : la couleur du club mélangée à du blanc ; renvoie #rrggbb. Plus la couleur est
+// claire, plus il faut de blanc pour que la différence se voie.
+export function lighten(hex) {
+  const ratio = 0.35 + 0.35 * Math.sqrt(luminance(hex));
+  const mixed = channels(hex).map((value) => Math.round(value + (255 - value) * ratio));
+  return `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
 export function buildTeams(clubs) {

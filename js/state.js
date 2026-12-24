@@ -7,6 +7,7 @@ const NAME_MAX = 30;
 export const MIN_CLUBS = 3;
 export const MAX_CLUBS = 5; // comme dans database.rules.json
 export const SCORE_MAX = 99; // comme dans database.rules.json
+export const HALF_MINUTES = { min: 3, max: 20 }; // durée d'une mi-temps, comme dans database.rules.json
 const EMPTY_HALF = { a: 0, b: 0, done: false };
 // Mi-temps jouées selon le mode de la rencontre.
 const PLAYED_HALVES = { full: ["h1", "h2"], half1: ["h1"], half2: ["h2"], off: [] };
@@ -33,13 +34,15 @@ export function validateClubs(clubs) {
   return { ok: true, clubs: cleaned };
 }
 
-// Les rencontres fournies (ajustées à la main) sont reprises telles quelles.
-function buildConfig({ clubs, terrains, sameClub, fixtures }) {
+// Les rencontres fournies (ajustées à la main) sont reprises telles quelles. halfMinutes, facultatif, n'est
+// écrit que s'il est choisi : des règles Firebase publiées avant son ajout le refusent.
+function buildConfig({ clubs, terrains, sameClub, fixtures, halfMinutes }) {
   return {
     clubs,
     terrains,
     sameClub,
     fixtures: fixtures ?? generateFixtures(buildTeams(clubs), { sameClub }),
+    ...(halfMinutes && { halfMinutes }),
   };
 }
 
@@ -146,12 +149,16 @@ const isValidScores = (scores) =>
       isRecord(halves) && Object.entries(halves).every(([key, half]) => ["h1", "h2"].includes(key) && isValidHalf(half)),
   );
 
+const isValidMinutes = (minutes) =>
+  minutes === undefined || (Number.isInteger(minutes) && minutes >= HALF_MINUTES.min && minutes <= HALF_MINUTES.max);
+
 // Vrai si le plateau (après normalizePlateau) peut s'afficher. Un plateau vient d'un lien : n'importe
 // qui a pu l'écrire. Tout ce que les écrans insèrent dans la page ou dans un style est vérifié ici.
 export function isValidPlateau(plateau) {
   if (!isRecord(plateau) || !isText(plateau.id) || !isText(plateau.owner) || !isDate(plateau.createdAt)) return false;
   const { config, scores } = plateau;
   if (!isRecord(config) || ![1, 2].includes(config.terrains) || typeof config.sameClub !== "boolean") return false;
+  if (!isValidMinutes(config.halfMinutes)) return false;
   const { clubs, fixtures } = config;
   if (!Array.isArray(clubs) || !isClubCount(clubs.length) || !clubs.every(isValidClub)) return false;
   const teamIds = buildTeams(clubs).map((team) => team.id);

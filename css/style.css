@@ -93,7 +93,8 @@ h3 {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -577,7 +578,8 @@ body:has(.deleted) .toasts:has(.toast) {
   font-weight: 600;
 }
 
-.field input {
+.field input,
+.field select {
   width: 100%;
   min-height: var(--touch);
   padding: 8px 14px;
@@ -585,6 +587,20 @@ body:has(.deleted) .toasts:has(.toast) {
   border-radius: var(--radius);
   background: var(--white);
   font-size: 1.125rem;
+}
+
+.field small {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.duration {
+  font-weight: 600;
+}
+
+.duration:empty {
+  display: none;
 }
 
 .field input::placeholder {
@@ -1217,6 +1233,24 @@ h2 + .hint {
   overflow-wrap: anywhere;
 }
 
+.progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.progress .hint {
+  min-width: 0;
+  line-height: 1.35;
+}
+
+/* 56 px à toucher sans écarter le titre ni le terrain, qui ne se touchent pas. */
+.progress .text-button {
+  flex: none;
+  margin-block: -14px;
+}
+
 /* Le terrain vu de dessus, lignes à l'échelle : le ballon avance avec les validations. */
 .pitch-line {
   position: relative;
@@ -1552,24 +1586,6 @@ h2 + .hint {
   font-variant-numeric: tabular-nums;
 }
 
-.standing td,
-.standing th {
-  padding: 0;
-  text-align: center;
-}
-
-.standing thead th {
-  padding-block: 8px;
-  background: var(--navy);
-  color: var(--white);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.standing abbr {
-  text-decoration: none;
-}
-
 .standing table,
 .sheet tbody {
   background: var(--white);
@@ -1579,69 +1595,160 @@ h2 + .hint {
   margin-top: 6px;
 }
 
-.standing thead th:first-child {
-  width: 38px;
+/* Tableau de journal : une ligne par équipe, des colonnes de chiffres calées à droite, un filet entre les
+   lignes. Seule la colonne qui classe est teintée. Le nom prend la place que laissent les chiffres. */
+.standing .col-rank {
+  width: 1.625rem;
 }
 
-/* Le filet sépare la valeur qui classe de la colonne voisine, même avec une police plus large. */
-.standing thead th:last-child {
-  width: 76px;
-  padding-right: 10px;
+.standing .col-1 {
+  width: 1rem;
+}
+
+.standing .col-2 {
+  width: 1.4375rem;
+}
+
+.standing .col-diff {
+  width: 2.125rem;
+}
+
+.standing .col-average,
+.standing [data-scope="firsts"] .col-rank + col + col {
+  width: 2.5rem;
+}
+
+.standing td,
+.standing th {
+  padding: 0;
   text-align: right;
+  white-space: nowrap;
 }
 
-/* J, G, N, P : un chiffre. La différence prend la place gagnée, pour ne pas toucher les points. */
-.standing [data-scope="all"] thead th:nth-child(n + 2):nth-child(-n + 5) {
-  width: 7%;
+.standing th:nth-child(2) {
+  text-align: left;
 }
 
-.standing thead th:nth-child(8) {
-  width: 14%;
+.standing thead th {
+  height: 34px;
+  background: var(--navy);
+  color: var(--white);
+  font: 700 0.9375rem/1 var(--display);
 }
 
-.standing tbody th {
-  padding-right: 6px;
+.standing abbr {
+  text-decoration: none;
 }
 
-.standing .key,
-.standing thead th:last-child {
-  padding-left: 6px;
-  border-left: 1px solid var(--line);
-}
-
-.standing tbody {
+.standing tbody tr {
   border-bottom: 1px solid var(--line);
 }
 
-.standing tbody tr:first-child > * {
-  padding-top: 10px;
+.standing tbody td {
+  height: 44px;
+  font: 700 1.125rem/1 var(--display);
 }
 
-.standing .rank {
-  font: 800 2rem/1 var(--display);
-  padding-left: 9px;
+.standing tbody .rank {
+  padding-right: 5px;
   color: var(--gold-dark);
-  text-align: left;
-  vertical-align: top;
+  font-size: 1.25rem;
+  font-weight: 800;
 }
 
-.standing .team {
-  min-height: 38px;
-  border-radius: 4px;
-  font-size: 1.3125rem;
-}
-
-.standing .figures td {
-  padding-block: 6px 9px;
-  font: 700 1.3125rem/1.2 var(--display);
-}
-
-/* La valeur qui classe : points, ou moyenne. */
 .standing .key {
-  padding-right: 10px;
-  font: 800 2.125rem/1 var(--display);
-  text-align: right;
-  vertical-align: middle;
+  padding-right: 4px;
+}
+
+.standing thead .key {
+  color: var(--gold-light);
+}
+
+.standing tbody .key {
+  background: var(--ring);
+  font-size: 1.3125rem;
+  font-weight: 800;
+}
+
+/* Quatre caractères : 1,75. */
+.standing [data-scope="all"] tbody .key {
+  font-size: 1.1875rem;
+}
+
+.standing td:last-child,
+.standing th:last-child {
+  padding-right: 6px;
+}
+
+.standing-team {
+  display: flex;
+  align-items: center;
+  padding-right: 3px;
+  font: 700 1.0625rem/1.15 var(--display);
+}
+
+.standing-team > span {
+  white-space: pre;
+}
+
+/* La couleur de l'équipe, cernée pour que les teintes claires se détachent du blanc. */
+.standing-team::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 26px;
+  margin-right: 5px;
+  border: 1px solid rgb(0 0 0 / 0.35);
+  border-radius: 3px;
+  background: var(--team);
+}
+
+/* Petit téléphone : le tableau va d'un bord à l'autre, les noms y gagnent leur place. */
+@media screen and (max-width: 479px) {
+  .standing table {
+    width: calc(100% + 2 * var(--gutter));
+    margin-inline: calc(var(--gutter) * -1);
+  }
+}
+
+/* « Noisy-le-Grand 2 » tient en entier à 360 px. */
+@media screen and (max-width: 379px) {
+  .standing-team {
+    font-size: 1rem;
+  }
+}
+
+@media screen and (min-width: 480px) {
+  .standing .col-1 {
+    width: 2.25rem;
+  }
+
+  .standing .col-2 {
+    width: 2.75rem;
+  }
+
+  .standing .col-diff,
+  .standing .col-average,
+  .standing [data-scope="firsts"] .col-rank + col + col {
+    width: 3.5rem;
+  }
+
+  .standing .key {
+    padding-right: 10px;
+  }
+
+  .standing [data-scope="all"] tbody .key {
+    font-size: 1.3125rem;
+  }
+
+  .standing td:last-child,
+  .standing th:last-child {
+    padding-right: 12px;
+  }
+
+  .standing-team {
+    font-size: 1.25rem;
+  }
 }
 
 .rules {
@@ -2067,17 +2174,16 @@ h2 + .hint {
   }
 
   .standing thead th {
-    padding-block: 2mm 0.5mm;
+    height: 6mm;
+    border-bottom: 0.4mm solid #000;
   }
 
-  .standing .rank,
+  .standing thead .key {
+    color: #000;
+  }
+
   .sheet thead th:first-child {
     padding-left: 0;
-  }
-
-  .standing .key,
-  .standing thead th:last-child {
-    padding-right: 0;
   }
 
   .page-head .hint {
@@ -2155,31 +2261,53 @@ h2 + .hint {
     align-content: start;
   }
 
-  .standing tbody,
+  .standing tr,
   .rules {
     break-inside: avoid;
   }
 
-  .standing .team {
-    min-height: 0;
-    font-size: 1.25rem;
+  .standing tbody td {
+    height: 5.6mm;
   }
 
-  .standing tbody tr:first-child > * {
-    padding-top: 1.2mm;
+  .standing .col-1 {
+    width: 1.375rem;
   }
 
-  .standing .figures td {
-    padding-block: 0.4mm 1mm;
-    font-size: 1.1875rem;
+  .standing .col-2 {
+    width: 1.875rem;
   }
 
-  .standing .rank {
-    font-size: 1.5rem;
+  .standing .col-diff {
+    width: 2.375rem;
   }
 
-  .standing .key {
-    font-size: 1.75rem;
+  .standing tbody .key {
+    background: none;
+  }
+
+  /* Rien à toucher sur le papier : un nom long y passe à la ligne plutôt que d'être coupé. */
+  .standing-team {
+    position: relative;
+    display: block;
+    padding: 0.4mm 2mm 0.4mm 4.6mm;
+  }
+
+  .standing-team .team-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .standing-team::before {
+    position: absolute;
+    top: 0.7mm;
+    left: 0;
+    width: 3.5mm;
+    height: 3.5mm;
+    border: 0.2mm solid #000;
+    border-radius: 0.8mm;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .rules {

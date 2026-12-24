@@ -79,6 +79,9 @@ export class SignInRefused extends StoreError {}
 // Les autres erreurs (navigateur, SDK Firebase) sont en anglais : fallback les remplace.
 export const userMessage = (error, fallback) => (error instanceof StoreError ? error.message : fallback);
 
+// Refus des règles Firebase ; selon l'opération, le SDK le dit dans le code ou dans le message.
+const isDenied = (error) => /permission.denied/i.test(`${error.code} ${error.message}`);
+
 // --- Outils ---
 
 const readJson = (key) => JSON.parse(localStorage.getItem(key));
@@ -377,42 +380,67 @@ export function myPlateaux() {
 
 // --- Mise en place (réseau nécessaire avec Firebase) ---
 
-export async function createPlateau(plateau) {
-  if (firebaseConfig) {
-    if (!connected) throw new StoreError(OFFLINE);
-    await withTimeout(remote.set(plateauRef(plateau.id), plain(plateau)));
+// Des règles Firebase publiées avant l'ajout de la durée d'une mi-temps refusent toute la mise en place qui
+// la contient : on l'enregistre alors sans elle. Renvoie false si la durée n'a pas pu être partagée.
+async function writeConfig(config, write) {
+  try {
+    await write(config);
+    return true;
+  } catch (error) {
+    if (!config.halfMinutes || !isDenied(error)) throw error;
+    const { halfMinutes, ...accepted } = config;
+    await write(accepted);
+    return false;
   }
-  saveMirror(plateau.id, plateau);
 }
 
-export async function saveConfig(id, config) {
+// Comme saveConfig, renvoie false si le plateau est enregistré sans sa durée (voir writeConfig).
+export async function createPlateau(plateau) {
+  let saved = plateau;
+  let isDurationShared = true;
+  if (firebaseConfig) {
+    if (!connected) throw new StoreError(OFFLINE);
+    isDurationShared = await withTimeout(
+      writeConfig(plateau.config, (config) => {
+        saved = { ...plateau, config };
+        return remote.set(plateauRef(plateau.id), plain(saved));
+      }),
+    );
+  }
+  saveMirror(plateau.id, saved);
+  return isDurationShared;
+}
+
+export async function saveConfig(id, newConfig) {
   if (!firebaseConfig) {
     const plateau = readMirror(id);
     if (!plateau) throw new StoreError(NOT_FOUND);
     if (plateau.owner !== uid) throw new StoreError(OWNER_ONLY);
-    if (hasClubConflict(plateau, config)) throw new StoreError(CLUBS_CHANGED);
-    saveMirror(id, applyConfig(plateau, config));
-    return;
+    if (hasClubConflict(plateau, newConfig)) throw new StoreError(CLUBS_CHANGED);
+    saveMirror(id, applyConfig(plateau, newConfig));
+    return true;
   }
   if (isLocalLeftover(readMirror(id))) throw new StoreError(READ_ONLY);
   if (!connected) throw new StoreError(OFFLINE);
-  await withTimeout(
+  return withTimeout(
     withLoadedPlateau(id, async (plateau) => {
       if (!plateau) throw new StoreError(NOT_FOUND);
       if (plateau.owner !== uid) throw new StoreError(OWNER_ONLY);
-      // Sur tout le plateau : un score saisi au même moment n'est pas écrasé.
-      let conflict = false;
-      await remote.runTransaction(
-        plateauRef(id),
-        (raw) => {
-          const current = normalizePlateau(raw);
-          conflict = Boolean(current) && hasClubConflict(current, config);
-          if (conflict) return undefined; // abandonne : une erreur levée ici serait perdue par le SDK
-          return current && plain(applyConfig(current, config));
-        },
-        { applyLocally: false },
-      );
-      if (conflict) throw new StoreError(CLUBS_CHANGED);
+      return writeConfig(newConfig, async (config) => {
+        // Sur tout le plateau : un score saisi au même moment n'est pas écrasé.
+        let conflict = false;
+        await remote.runTransaction(
+          plateauRef(id),
+          (raw) => {
+            const current = normalizePlateau(raw);
+            conflict = Boolean(current) && hasClubConflict(current, config);
+            if (conflict) return undefined; // abandonne : une erreur levée ici serait perdue par le SDK
+            return current && plain(applyConfig(current, config));
+          },
+          { applyLocally: false },
+        );
+        if (conflict) throw new StoreError(CLUBS_CHANGED);
+      });
     }),
   );
 }
@@ -659,7 +687,7 @@ async function writeHalf(target, owner) {
     );
     return committed;
   } catch (error) {
-    if (/permission.denied/i.test(`${error.code} ${error.message}`)) return false;
+    if (isDenied(error)) return false;
     throw error;
   }
 }

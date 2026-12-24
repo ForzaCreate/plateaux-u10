@@ -246,6 +246,20 @@ test("isValidPlateau accepte tout ce que l'appli enregistre", () => {
   assert.ok(isValidPlateau(withScores({ "c0t2-c2t2": { h1: half(1, 0) } })));
 });
 
+test("durée d'une mi-temps : gardée si elle est choisie, jamais écrite sinon", () => {
+  const setup = { clubs: [n, neuilly, c], terrains: 2, sameClub: false };
+  const timed = newPlateau({ ...setup, halfMinutes: 7 }, "owner", "p1", 100);
+  assert.equal(timed.config.halfMinutes, 7);
+  assert.ok(isValidPlateau(timed));
+  for (const halfMinutes of [null, undefined]) {
+    const plain = newPlateau({ ...setup, halfMinutes }, "owner", "p1", 100);
+    assert.deepEqual(Object.keys(plain.config), ["clubs", "terrains", "sameClub", "fixtures"]);
+    assert.ok(isValidPlateau(plain));
+    assert.equal("halfMinutes" in applyConfig(timed, { ...setup, halfMinutes }).config, false, "retirée");
+  }
+  assert.equal(applyConfig(timed, { ...timed.config, halfMinutes: 10 }).config.halfMinutes, 10);
+});
+
 test("isValidPlateau : une saisie permise par les règles ne rend jamais le plateau illisible", () => {
   for (const extra of [{ by: "" }, { at: -1e300 }, { by: "<b>" }, { uid: "" }, { a: 99 }]) {
     assert.ok(isValidPlateau(withScores({ "c0t1-c1t1": { h1: half(1, 0, extra) } })), JSON.stringify(extra));
@@ -265,6 +279,7 @@ test("isValidPlateau refuse un plateau piégé ou abîmé", () => {
     { ...p, id: undefined }, { ...p, owner: 3 }, { ...p, createdAt: "hier" }, { ...p, createdAt: 1e300 },
     { ...p, config: undefined }, { ...p, config: "zzz" }, { ...p, scores: "zzz" }, { ...p, scores: [] },
     config({ clubs: "zzz" }), config({ clubs: p.config.clubs.slice(1) }), config({ clubs: [n, null, c] }), config({ clubs: [...five, torcy] }),
+    ...[2, 21, 7.5, "7", null, 0, html].map((halfMinutes) => config({ halfMinutes })),
     config({ terrains: html }), config({ terrains: "2" }), config({ sameClub: undefined }),
     club({ name: "" }), club({ name: 3 }), club({ name: "x".repeat(31) }), club({ teams: 3 }), club({ teams: "2" }),
     club({ color: "red" }), club({ key: 3 }), club({ key: "" }), club({ color: "#b91c1c;background:url(//x)" }), club({ color: "#b91c1c\n" }), club({ color: ["#b91c1c"] }),

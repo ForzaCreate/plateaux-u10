@@ -1,28 +1,30 @@
 // Écran : classements.
 
 import { escapeHtml as esc, excludedTitle, formatAverage, formatSigned, plateauStandings } from "../ui-helpers.js";
-import { plateauTitle, teamBar, teamsOf } from "./common.js";
+import { plateauTitle, teamName, teamStyle, teamsOf } from "./common.js";
 
 const DASH = "–";
 
-// Colonnes sous le nom de l'équipe : [abréviation, nom complet, valeur].
-const COLUMNS = [
-  ["J", "joués", (row) => row.played],
-  ["G", "gagnés", (row) => row.won],
-  ["N", "nuls", (row) => row.drawn],
-  ["P", "perdus", (row) => row.lost],
-  ["E+", "essais marqués", (row) => row.tf],
-  ["E−", "essais encaissés", (row) => row.ta],
-  ["Diff", "différence d’essais", (row) => formatSigned(row.diff)],
-];
-const POINTS = ["Pts", "points", (row) => row.pts];
-const AVERAGE = ["Moy.", "points par match", (row) => (row.played > 0 ? formatAverage(row.avg) : DASH)];
-
-// La valeur qui classe les équipes (key) est affichée en grand, à droite.
-const SCOPES = {
-  firsts: { columns: COLUMNS, key: POINTS },
-  all: { columns: [...COLUMNS, POINTS], key: AVERAGE },
+// Colonnes de chiffres : abréviation, nom complet, valeur, largeur (classe de style.css).
+const POINTS = { short: "Pts", long: "points", value: (row) => row.pts, width: "col-2" };
+const AVERAGE = {
+  short: "Moy.",
+  long: "points par match",
+  value: (row) => (row.played > 0 ? formatAverage(row.avg) : DASH),
+  width: "col-average",
 };
+const COUNTS = [
+  { short: "J", long: "joués", value: (row) => row.played, width: "col-1" },
+  { short: "G", long: "gagnés", value: (row) => row.won, width: "col-1" },
+  { short: "N", long: "nuls", value: (row) => row.drawn, width: "col-1" },
+  { short: "P", long: "perdus", value: (row) => row.lost, width: "col-1" },
+  { short: "E+", long: "essais marqués", value: (row) => row.tf, width: "col-2" },
+  { short: "E−", long: "essais encaissés", value: (row) => row.ta, width: "col-2" },
+  { short: "Diff", long: "différence d’essais", value: (row) => formatSigned(row.diff), width: "col-diff" },
+];
+
+// La première colonne est la valeur qui classe les équipes : elle est mise en avant.
+const SCOPES = { firsts: [POINTS, ...COUNTS], all: [AVERAGE, POINTS, ...COUNTS] };
 
 export function renderStandings(plateau) {
   return `
@@ -42,38 +44,36 @@ export function renderStandingTables(plateau) {
 }
 
 function renderTable({ scope, title, rows, ranks, progress }) {
-  const { columns, key } = SCOPES[scope];
-  const heading = ([short, long]) => `<th scope="col"><abbr title="${long}">${short}</abbr></th>`;
-  // Deux lignes par équipe : son nom, puis ses chiffres. Tout tient ainsi sur un petit écran.
-  const team = (row, index) => `
-    <tbody>
-      <tr>
-        <td class="rank" rowspan="2">${ranks[index] ?? DASH}</td>
-        <th scope="rowgroup" colspan="${columns.length}">${teamBar(row.team)}</th>
-        <td class="key" rowspan="2">${esc(key[2](row))}</td>
-      </tr>
-      <tr class="figures">${columns.map(([, , value]) => `<td>${esc(value(row))}</td>`).join("")}</tr>
-    </tbody>`;
+  const columns = SCOPES[scope];
+  const keyClass = (index) => (index === 0 ? `class="key"` : "");
+  // Une seule ligne par équipe, comme dans un journal : chaque colonne se lit de haut en bas.
+  const line = (row, index) => `
+          <tr>
+            <td class="rank">${ranks[index] ?? DASH}</td>
+            <th scope="row"><span class="standing-team" style="${teamStyle(row.team.color)}">${teamName(row.team)}</span></th>
+            ${columns.map(({ value }, column) => `<td ${keyClass(column)}>${esc(value(row))}</td>`).join("")}
+          </tr>`;
+  const heading = ({ short, long }, column) => `<th scope="col" ${keyClass(column)}><abbr title="${long}">${short}</abbr></th>`;
   return `
     <div class="standing">
       ${title ? `<h2 id="title-${scope}">${title}</h2>` : ""}
       <p class="hint">${progress}</p>
       <table data-scope="${scope}" ${title ? `aria-labelledby="title-${scope}"` : `aria-label="Classement"`}>
+        <colgroup><col class="col-rank" /><col />${columns.map(({ width }) => `<col class="${width}" />`).join("")}</colgroup>
         <thead>
           <tr>
             <th scope="col"><span class="visually-hidden">Rang</span></th>
+            <th scope="col">Équipe</th>
             ${columns.map(heading).join("")}
-            ${heading(key)}
           </tr>
         </thead>
-        ${rows.map(team).join("")}
+        <tbody>${rows.map(line).join("")}</tbody>
       </table>
     </div>`;
 }
 
 function renderRules({ single, excluded, teams }) {
-  const columns = [...COLUMNS, POINTS, ...(single ? [] : [AVERAGE])];
-  const legend = columns.map(([short, long]) => `<span class="nowrap"><b>${short}</b> ${long}</span>`).join(", ");
+  const legend = SCOPES[single ? "firsts" : "all"].map(({ short, long }) => `<span class="nowrap"><b>${short}</b> ${long}</span>`).join(", ");
   return `
     <div class="rules">
       <p>${legend}.</p>

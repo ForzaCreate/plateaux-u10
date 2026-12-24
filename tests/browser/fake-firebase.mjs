@@ -79,10 +79,12 @@ export const signInAnonymously = async () => {
   if (${JSON.stringify(signInError)}) throw Object.assign(new Error("Firebase: Error"), { code: ${JSON.stringify(signInError)} });
   localStorage.setItem("fake-uid", "${uid}"); return { user: { uid: "${uid}" } }; };`;
 
-export function createFakeFirebase(browser) {
+// rules : règles publiées sur le projet, si ce ne sont pas celles de database.rules.json.
+export function createFakeFirebase(browser, { rules } = {}) {
   const pages = new Set();
   const firebase = {
     db: {},
+    rules,
     errors: [], // erreurs JavaScript non rattrapées, toutes pages confondues
     beforeNextScore: null, // fonction appelée juste avant la prochaine écriture d'un score
     loseNextReply: false, // la prochaine écriture est faite, mais sa réponse se perd
@@ -102,7 +104,7 @@ export function createFakeFirebase(browser) {
     }
     const current = firebase.get(path);
     if (!force && JSON.stringify(current) !== JSON.stringify(prune(expected))) return { value: current };
-    if (!canWrite(firebase.db, path, value, uid)) return { denied: true };
+    if (!canWrite(firebase.db, path, value, uid, firebase.rules)) return { denied: true };
     firebase.write(path, value);
     if (!firebase.loseNextReply) return { ok: true };
     firebase.loseNextReply = false;
@@ -114,7 +116,7 @@ export function createFakeFirebase(browser) {
     const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 390, height: 844 }, ...options });
     const device = { context, sdkDown: false, sdkSilent: false, signInError: null, open };
     await context.exposeFunction("__read", (path, uid) =>
-      canRead(firebase.db, path, uid) ? { value: firebase.get(path) } : { denied: true },
+      canRead(firebase.db, path, uid, firebase.rules) ? { value: firebase.get(path) } : { denied: true },
     );
     await context.exposeFunction("__write", write);
     await context.route("**/firebase-config.js", (route) =>

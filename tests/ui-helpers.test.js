@@ -35,6 +35,11 @@ import {
   sameFixtures,
   setFixtureChoice,
   standingRanks,
+  durationText,
+  estimateDuration,
+  formatDuration,
+  formatRange,
+  programDuration,
 } from "../js/ui-helpers.js";
 
 const clubs = [
@@ -520,4 +525,52 @@ test("recapText : plateau terminé à une équipe par club, un seul classement, 
   assert.match(text, /\n\nClassement\nLes 3 matchs sont terminés\.\n1er /);
   assert.doesNotMatch(text, /moyenne|en cours|à jouer|Ne comptent pas/);
   assert.equal(text.match(/ : 1-0, 0-0 → 1-0/g).length, 3);
+});
+
+// --- Durée estimée ---
+
+test("estimateDuration : mi-temps, plus 3 à 5 minutes entre deux rotations", () => {
+  assert.deepEqual(estimateDuration(8, 7), { min: 77, max: 91 });
+  assert.deepEqual(estimateDuration(1, 7), { min: 7, max: 7 });
+  assert.deepEqual(estimateDuration(0, 7), { min: 0, max: 0 });
+});
+
+test("formatDuration et formatRange", () => {
+  assert.equal(formatDuration(77), "1 h 17");
+  assert.equal(formatDuration(45), "45 min");
+  assert.equal(formatDuration(60), "1 h");
+  assert.equal(formatDuration(62), "1 h 02");
+  assert.equal(formatDuration(120), "2 h");
+  assert.equal(formatRange({ min: 50, max: 60 }), "50 min à 1 h");
+  assert.equal(formatRange({ min: 7, max: 7 }), "7 min");
+});
+
+test("programDuration : le reste ne compte que les rotations pas entièrement validées", () => {
+  const config = { terrains: 2, fixtures: generateFixtures(buildTeams(clubs), { sameClub: false }) };
+  const program = buildProgram(config);
+  const scores = {};
+  const validate = (half, rotation) => {
+    for (const id of rotation) scores[id] = { ...scores[id], [half]: { a: 0, b: 0, done: true } };
+  };
+  assert.deepEqual(programDuration(program, scores, 7), { count: 8, total: { min: 77, max: 91 }, left: null });
+  const [first, second, third, fourth] = program[0].rotations;
+  validate("h1", first.slice(0, 1));
+  assert.equal(programDuration(program, scores, 7).left, null, "un seul terrain a fini : la rotation continue");
+  validate("h1", first);
+  validate("h1", second);
+  validate("h1", third);
+  assert.deepEqual(programDuration(program, scores, 7).left, { min: 50, max: 60 });
+  validate("h1", fourth);
+  program[1].rotations.forEach((rotation) => validate("h2", rotation));
+  assert.equal(programDuration(program, scores, 7).left, null, "tout est joué");
+});
+
+test("durationText : l'estimation de la mise en place", () => {
+  const program = (count) => [{ half: "h1", rotations: Array.from({ length: count }, () => ["x"]) }];
+  assert.equal(
+    durationText(program(8), 7),
+    "Durée estimée : environ 1 h 17 à 1 h 31 (8 rotations de 7 min, 3 à 5 min de battement entre deux)",
+  );
+  assert.equal(durationText(program(1), 7), "Durée estimée : environ 7 min (1 rotation de 7 min)");
+  assert.equal(durationText(program(0), 7), "");
 });

@@ -10,6 +10,7 @@ import {
   carryAdjustments,
   contrastColor,
   duplicateIndex,
+  durationText,
   escapeHtml as esc,
   fixtureChoice,
   lostHalves,
@@ -20,11 +21,24 @@ import {
   sameFixtures,
   setFixtureChoice,
 } from "../ui-helpers.js";
-import { confirmDialog, halfNote, renderProgram, teamBar, teamStyle, teamsOf } from "./common.js";
+import {
+  confirmDialog,
+  fieldMinutes,
+  halfMinutesOf,
+  halfNote,
+  lastMinutes,
+  minutesField,
+  noteMinutes,
+  rememberMinutes,
+  renderProgram,
+  teamBar,
+  teamStyle,
+  teamsOf,
+} from "./common.js";
 
 const KNOWN_NAMES = "noms-clubs";
 const NAME_MAX = 30;
-const COLOR_NAMES = ["Rouge", "Orange", "Jaune", "Violet", "Rose", "Turquoise", "Bordeaux", "Marron", "Noir", "Gris"];
+const COLOR_NAMES = ["Rouge", "Orange", "Jaune", "Violet", "Rose", "Turquoise", "Vert pomme", "Bordeaux", "Marron", "Noir"];
 // Couleurs des clubs ajoutés : la première encore libre, bien distincte de celles proposées au départ.
 const ADDED_COLORS = ["Violet", "Noir", "Orange", "Rouge"].map((name) => PALETTE[COLOR_NAMES.indexOf(name)]);
 const MANY_ROTATIONS = 8;
@@ -32,7 +46,7 @@ const CHOICES = [["full", "Complet"], ["half", `Une <span class="nowrap">mi-temp
 
 const screen = document.querySelector("#screen");
 
-// --- Brouillon : { clubs, terrains, sameClub, fixtures, adjusting, notice, origins, startClubs } ---
+// --- Brouillon : { clubs, terrains, sameClub, halfMinutes, fixtures, adjusting, notice, origins, startClubs } ---
 // startClubs : clubs du plateau à l'ouverture de l'écran (absent pour un nouveau plateau) ; origins : pour
 // chaque club du brouillon, sa place dans startClubs, ou null s'il est ajouté (voir teamRenumbering).
 
@@ -47,28 +61,31 @@ export function newDraft() {
     ],
     terrains: 2,
     sameClub: false,
+    halfMinutes: lastMinutes(),
     adjusting: false,
     origins: [null, null, null],
   };
   return { ...draft, fixtures: proposedFixtures(draft) };
 }
 
-export const draftFrom = ({ config }) => ({
-  ...structuredClone(config),
+export const draftFrom = (plateau) => ({
+  ...structuredClone(plateau.config),
+  halfMinutes: halfMinutesOf(plateau),
   adjusting: false,
-  origins: config.clubs.map((_, index) => index),
-  startClubs: config.clubs,
+  origins: plateau.config.clubs.map((_, index) => index),
+  startClubs: plateau.config.clubs,
 });
 
 const draftTeams = (draft) => buildTeams(validateClubs(draft.clubs).clubs);
 const proposedFixtures = (draft) => generateFixtures(draftTeams(draft), { sameClub: draft.sameClub });
 const isAdjusted = (draft) => !sameFixtures(draft.fixtures, proposedFixtures(draft));
 
-const draftConfig = ({ clubs, terrains, sameClub, fixtures, origins, startClubs }) => ({
+const draftConfig = ({ clubs, terrains, sameClub, halfMinutes, fixtures, origins, startClubs }) => ({
   clubs: validateClubs(clubs).clubs,
   terrains,
   sameClub,
   fixtures,
+  halfMinutes,
   ...(startClubs && { previous: { clubs: startClubs, origins } }),
 });
 
@@ -104,6 +121,8 @@ export function renderSetup(plateau) {
           <input type="checkbox" id="same-club" data-action="toggleSameClub" ${draft.sameClub ? "checked" : ""} />
           <span>Faire se rencontrer les équipes d’un même club</span>
         </label>
+        ${minutesField("half-minutes", draft.halfMinutes)}
+        <p class="duration" id="duration" role="status">${renderDuration(draft)}</p>
       </section>
 
       <section class="block" id="preview">${renderPreview(draft)}</section>
@@ -158,14 +177,20 @@ const renderJersey = ({ num, color }, count) => `
 
 function renderPalette(club, index) {
   const taken = app.draft.clubs.filter((_, other) => other !== 0 && other !== index).map((other) => other.color);
-  const swatches = PALETTE.map((color, rank) => {
+  // Un plateau créé avec une palette précédente garde sa couleur, proposée après les autres.
+  const { startClubs, origins } = app.draft;
+  const initial = startClubs?.[origins[index]]?.color;
+  const former = initial && !PALETTE.includes(initial) ? [initial] : [];
+  const swatches = [...PALETTE, ...former].map((color, rank) => {
     const isTaken = taken.includes(color);
     return `<button type="button" class="swatch" id="color-${index}-${rank}" style="${teamStyle(color)}"
       data-action="setColor" data-club="${index}" data-value="${color}" aria-pressed="${club.color === color}"
-      aria-label="${COLOR_NAMES[rank]}${isTaken ? ", déjà prise par un autre club" : ""}" ${isTaken ? "disabled" : ""}></button>`;
+      aria-label="${COLOR_NAMES[rank] ?? "Couleur d’origine"}${isTaken ? ", déjà prise par un autre club" : ""}" ${isTaken ? "disabled" : ""}></button>`;
   });
   return `<div class="palette" role="group" aria-label="Couleur du club ${index + 1}">${swatches.join("")}</div>`;
 }
+
+const renderDuration = (config) => (config.halfMinutes ? durationText(buildProgram(config), config.halfMinutes) : "");
 
 function renderPreview({ terrains, fixtures, clubs }) {
   const plan = { terrains, fixtures, teams: buildTeams(validateClubs(clubs).clubs) };
@@ -243,6 +268,7 @@ function renderSetupReadOnly({ config }) {
         <h2>Équipes</h2>
         <div class="team-list">${teams.map((team) => teamBar(team)).join("")}</div>
         <p>${config.terrains === 2 ? "2 terrains" : "1 terrain"}${config.sameClub ? ", les équipes d’un même club se rencontrent" : ""}</p>
+        <p class="duration">${renderDuration(config)}</p>
       </section>
       <section class="block">${renderPreview(config)}</section>
       <a class="button button-quiet" href="#/p/${esc(app.route.id)}/matchs">Voir les matchs</a>
@@ -326,6 +352,12 @@ export function onNameInput(input) {
   }
 }
 
+// Seule l'estimation change : la liste ouverte sur le téléphone n'est pas redessinée.
+export function onMinutesInput(select) {
+  app.draft.halfMinutes = fieldMinutes(select);
+  screen.querySelector("#duration").textContent = renderDuration(app.draft);
+}
+
 export const SETUP_ACTIONS = {
   setTeams: ({ club, value }) => {
     if (app.draft.clubs[club].teams !== Number(value)) {
@@ -371,8 +403,11 @@ export async function submitSetup(form) {
   button.disabled = true;
   try {
     const id = plateau ? plateau.id : randomId();
-    if (plateau) await saveConfig(id, config);
-    else await createPlateau(newPlateau(config, app.uid, id, Date.now()));
+    const isShared = plateau
+      ? await saveConfig(id, config)
+      : await createPlateau(newPlateau(config, app.uid, id, Date.now()));
+    noteMinutes(id, draft.halfMinutes, isShared);
+    if (draft.halfMinutes || !plateau) rememberMinutes(draft.halfMinutes);
     saveNames(config.clubs);
     // « replace » : le bouton Retour ramène à l'accueil, pas au formulaire déjà envoyé.
     if (app.route === route) location.replace(`#/p/${id}/matchs`);

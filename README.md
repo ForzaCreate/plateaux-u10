@@ -1,10 +1,10 @@
-# Plateaux U10 – RC Noisy-le-Grand
+# Plateau EDR – RC Noisy-le-Grand
 
 Appli web pour téléphone : préparer un plateau de rugby U10 à 3 clubs (jusqu’à 5 au besoin), saisir les scores à plusieurs en direct, obtenir les classements.
 
 ## Le jour du plateau
 
-1. **Avant les matchs**, l’organisateur touche « Nouveau plateau » : noms des deux autres clubs, 1 ou 2 équipes par club, couleurs, 1 ou 2 terrains. L’appli propose les rencontres. Si un seul club n’a qu’une équipe face à deux clubs à deux équipes, sa rencontre d’une seule mi-temps est la dernière de chaque série. « Ajuster les rencontres » permet de changer l’ordre, de réduire une rencontre à une mi-temps ou de la supprimer.
+1. **Avant les matchs**, l’organisateur touche « Nouveau plateau » : noms des deux autres clubs, 1 ou 2 équipes par club, couleurs, 1 ou 2 terrains. L’appli propose les rencontres. Si un seul club n’a qu’une équipe face à deux clubs à deux équipes, sa rencontre d’une seule mi-temps est la dernière de chaque série. « Durée d’une mi-temps », facultatif, donne à tous les éducateurs une fourchette de durée totale, puis de temps restant sur l’écran Matchs. L’appli additionne une mi-temps par rotation et 3 à 5 minutes de battement entre deux rotations. « Ajuster les rencontres » permet de changer l’ordre, de réduire une rencontre à une mi-temps ou de la supprimer.
    S’il vient plus de trois clubs, « Ajouter un club », sous le club 3, permet d’aller jusqu’à cinq, Noisy-le-Grand compris. Toutes les rencontres proposées sont alors des matchs complets ; l’appli indique le nombre de rotations par série, pour voir s’il faut en supprimer.
 2. **Partager** : l’onglet « Partage » donne un lien à envoyer et un QR code à faire scanner. Chaque éducateur indique son prénom à la première ouverture.
 3. **Pendant les matchs**, on touche une rencontre, puis + ou − à chaque essai. À la fin de la mi-temps, on touche « Valider la mi-temps ». Seuls celui qui a validé et l’organisateur peuvent ensuite corriger.
@@ -60,6 +60,8 @@ Les valeurs de `firebase-config.js` ne sont pas des secrets : tout visiteur du s
 - `database.rules.json` : ce fichier ne sert pas au site, `VERSION` ne change pas. Quand il change, effacez les règles publiées dans Firebase, collez le nouveau contenu et publiez (étape 5 de la première partie).
 
 **Passage à 5 clubs : les règles sont à recoller une fois.** Si vous avez publié des règles avant cette version, recollez `database.rules.json` dans Firebase. Sans cela, l’appli marche toujours à 3 clubs, mais Firebase refuse un plateau de 4 ou 5 clubs.
+
+**Durée partagée : les règles sont à recoller encore une fois.** L’estimation de durée s’enregistre avec le plateau, ce que les règles publiées avant cette version refusent. Recollez `database.rules.json` dans Firebase. En attendant, tout le reste marche : le plateau s’enregistre sans sa durée, et l’organisateur, prévenu par un message, reste le seul à voir l’estimation, jusqu’à la fermeture de l’appli. Une fois les règles recollées, choisissez de nouveau la durée (« Modifier », sur l’écran Matchs) pour la partager.
 
 ## 3. Ajouter le logo
 

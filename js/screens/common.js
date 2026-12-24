@@ -1,7 +1,8 @@
 // Éléments d'affichage communs à plusieurs écrans.
 
-import { app, refresh } from "../app.js";
+import { app, refresh, showToast } from "../app.js";
 import { restingTeams } from "../fixtures.js";
+import { HALF_MINUTES } from "../state.js";
 import { isLocalLeftover } from "../store.js";
 import { contrastColor, escapeHtml as esc, halfState, plateauName } from "../ui-helpers.js";
 
@@ -11,11 +12,14 @@ import { contrastColor, escapeHtml as esc, halfState, plateauName } from "../ui-
 export const teamStyle = (color) => `--team:${esc(color)};--on-team:${contrastColor(color)}`;
 
 // Un nom long est coupé, mais jamais le numéro qui distingue les deux équipes du club.
-export function teamBar({ name, num, color }, score = "") {
+export function teamName({ name, num }) {
   const suffix = name.endsWith(` ${num}`) ? ` ${num}` : "";
   const club = suffix ? name.slice(0, -suffix.length) : name;
-  return `<span class="team" style="${teamStyle(color)}"><span class="team-name">${esc(club)}</span>${suffix && `<span>${suffix}</span>`}${score}</span>`;
+  return `<span class="team-name">${esc(club)}</span>${suffix && `<span>${suffix}</span>`}`;
 }
+
+export const teamBar = (team, score = "") =>
+  `<span class="team" style="${teamStyle(team.color)}">${teamName(team)}${score}</span>`;
 
 export const teamsOf = (fixture, teams) => [fixture.a, fixture.b].map((id) => teams.find((team) => team.id === id));
 
@@ -96,6 +100,66 @@ export function nudge(element) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   element?.animate([{ scale: 1.14 }, { scale: 1 }], { duration: 160, easing: "ease-out" });
 }
+
+// --- Durée d'une mi-temps ---
+
+// Choisie par l'organisateur et partagée avec le plateau (config.halfMinutes). La dernière choisie est
+// proposée pour son prochain plateau.
+const LAST_MINUTES = "derniere-duree";
+
+// Durées que les règles Firebase, pas encore mises à jour, ont refusées (voir writeConfig, store.js) :
+// l'organisateur garde son estimation jusqu'à la fermeture de la page.
+const unshared = new Map(); // id du plateau -> minutes
+
+export const isUnshared = ({ id }) => unshared.has(id);
+
+// null : pas d'estimation.
+export const halfMinutesOf = ({ id, config }) => unshared.get(id) ?? config.halfMinutes ?? null;
+
+// Après un enregistrement. isShared : ce que renvoient createPlateau et saveConfig.
+export function noteMinutes(id, minutes, isShared) {
+  if (isShared) {
+    unshared.delete(id);
+    return;
+  }
+  unshared.set(id, minutes);
+  showToast(
+    "duree",
+    "Plateau enregistré, mais la durée n’a pas pu être partagée : les règles Firebase sont à mettre à jour (voir README). En attendant, l’estimation reste visible sur ce téléphone.",
+    { kind: "info" },
+  );
+}
+
+export function lastMinutes() {
+  try {
+    const minutes = Number(localStorage.getItem(LAST_MINUTES));
+    return Number.isInteger(minutes) && minutes >= HALF_MINUTES.min && minutes <= HALF_MINUTES.max ? minutes : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberMinutes(minutes) {
+  try {
+    localStorage.setItem(LAST_MINUTES, minutes ?? "");
+  } catch (error) {
+    console.warn("Dernière durée non retenue.", error);
+  }
+}
+
+export function minutesField(id, minutes) {
+  const values = Array.from({ length: HALF_MINUTES.max - HALF_MINUTES.min + 1 }, (_, index) => HALF_MINUTES.min + index);
+  return `
+    <label class="field">
+      <span>Durée d’une mi-temps <small>(facultatif)</small></span>
+      <select id="${id}">
+        <option value="">Pas d’estimation</option>
+        ${values.map((value) => `<option value="${value}" ${value === minutes ? "selected" : ""}>${value} minutes</option>`).join("")}
+      </select>
+    </label>`;
+}
+
+export const fieldMinutes = ({ value }) => (value ? Number(value) : null);
 
 // --- Copie dans le presse-papiers ---
 

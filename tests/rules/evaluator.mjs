@@ -66,10 +66,11 @@ function descend(node, key, variables) {
   return wildcard ? [node[wildcard], { ...variables, [wildcard]: key }] : [null, variables];
 }
 
-export function canRead(db, path, uid) {
+// ruleset : d'autres règles que celles du projet, par exemple une version précédente.
+export function canRead(db, path, uid, ruleset = rules) {
   const auth = uid ? { uid } : null;
   const root = new Snapshot(db, []);
-  let node = rules;
+  let node = ruleset;
   let variables = {};
   let snapshot = root;
   for (const key of path.split("/")) {
@@ -80,7 +81,7 @@ export function canRead(db, path, uid) {
   return false;
 }
 
-export function canWrite(db, path, value, uid) {
+export function canWrite(db, path, value, uid, ruleset = rules) {
   const auth = uid ? { uid } : null;
   const after = setAt(db, path, value);
   const allows = (node, rule, keys, variables) =>
@@ -91,7 +92,7 @@ export function canWrite(db, path, value, uid) {
     prune(value) === null || node?.[".validate"] === undefined || read(after, keys) === null || allows(node, ".validate", keys, variables);
 
   const keys = path.split("/");
-  let node = rules;
+  let node = ruleset;
   let variables = {};
   let granted = false;
   for (const [index, key] of keys.entries()) {

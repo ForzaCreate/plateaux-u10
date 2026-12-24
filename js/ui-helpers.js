@@ -1,6 +1,6 @@
 // Outils d'affichage (fonctions pures, sans accès à la page).
 
-import { buildSeries, buildTeams, scheduleRotations } from "./fixtures.js";
+import { buildSeries, buildTeams, luminance, scheduleRotations } from "./fixtures.js";
 import { COMPARE, REQUIRED_HALVES, computeStandings, countsForFirsts, matchResult } from "./standings.js";
 import { currentTeamId } from "./state.js";
 
@@ -27,15 +27,6 @@ export function parseRoute(hash) {
 }
 
 // --- Couleurs ---
-
-function luminance(hex) {
-  const [r, g, b] = hex
-    .slice(1)
-    .match(/../g)
-    .map((pair) => parseInt(pair, 16) / 255)
-    .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
 
 export function contrastRatio(colorA, colorB) {
   const [dark, light] = [luminance(colorA), luminance(colorB)].sort((p, q) => p - q);
@@ -200,13 +191,60 @@ export function rotationCount(program) {
   return first === second ? `${count} par série` : `${count} en première série, ${second} en deuxième`;
 }
 
+const isFinished = (rotation, half, scores) => rotation.every((id) => scores[id]?.[half]?.done);
+
 // Première rotation dont une mi-temps n'est pas validée ; null quand tout est joué.
 export function currentRotation(program, scores) {
   for (const { half, rotations } of program) {
-    const index = rotations.findIndex((rotation) => rotation.some((id) => !scores[id]?.[half]?.done));
+    const index = rotations.findIndex((rotation) => !isFinished(rotation, half, scores));
     if (index !== -1) return { half, index };
   }
   return null;
+}
+
+// --- Durée estimée ---
+
+const BREAK = { min: 3, max: 5 }; // minutes entre deux rotations
+
+// Durée totale, en minutes. Une rotation dure une mi-temps, quel que soit le nombre de terrains.
+export function estimateDuration(rotationsCount, halfMinutes) {
+  const breaks = Math.max(0, rotationsCount - 1);
+  const played = rotationsCount * halfMinutes;
+  return { min: played + breaks * BREAK.min, max: played + breaks * BREAK.max };
+}
+
+// Total des rotations des deux séries, et temps restant : null tant qu'aucune rotation n'est terminée, et
+// quand toutes le sont. Le battement avant la prochaine rotation est à venir : il compte dans le reste.
+export function programDuration(program, scores, halfMinutes) {
+  const states = program.flatMap(({ half, rotations }) => rotations.map((rotation) => isFinished(rotation, half, scores)));
+  const left = states.filter((finished) => !finished).length;
+  const isUnderway = left > 0 && left < states.length;
+  return {
+    count: states.length,
+    total: estimateDuration(states.length, halfMinutes),
+    left: isUnderway ? { min: left * (halfMinutes + BREAK.min), max: left * (halfMinutes + BREAK.max) } : null,
+  };
+}
+
+// 45 min, 1 h 17, 2 h.
+export function formatDuration(minutes) {
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${rest > 0 ? ` ${String(rest).padStart(2, "0")}` : ""}`;
+}
+
+export const formatRange = ({ min, max }) =>
+  min === max ? formatDuration(min) : `${formatDuration(min)} à ${formatDuration(max)}`;
+
+// Sous le réglage de la mise en place.
+export function durationText(program, halfMinutes) {
+  const { count, total } = programDuration(program, {}, halfMinutes);
+  if (count === 0) return "";
+  const detail =
+    count === 1
+      ? `1 rotation de ${halfMinutes} min`
+      : `${count} rotations de ${halfMinutes} min, ${BREAK.min} à ${BREAK.max} min de battement entre deux`;
+  return `Durée estimée : environ ${formatRange(total)} (${detail})`;
 }
 
 // Une mi-temps jamais touchée n'a pas d'entrée dans les scores.

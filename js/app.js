@@ -10,11 +10,11 @@ import { SignInRefused, canDelete, initStore, isDeleted, isUnreadable, onConnect
 import { FIRST_NAME_MAX, cleanFirstName, deletedMessage, entryMatch, escapeHtml as esc, parseRoute, refusalMessage } from "./ui-helpers.js";
 import { renderStandings } from "./screens/classement.js";
 import { REMOVE_ACTIONS, renderHome } from "./screens/home.js";
-import { renderMatches } from "./screens/matchs.js";
+import { MATCHES_ACTIONS, renderMatches } from "./screens/matchs.js";
 import { SHARE_ACTIONS, loadQrLibrary, renderShare } from "./screens/partage.js";
 import { RESULTS_ACTIONS, renderResults } from "./screens/resultats.js";
 import { SCORING_ACTIONS, renderScoring } from "./screens/saisie.js";
-import { SETUP_ACTIONS, draftFrom, newDraft, onNameInput, renderSetup, submitSetup } from "./screens/setup.js";
+import { SETUP_ACTIONS, draftFrom, newDraft, onMinutesInput, onNameInput, renderSetup, submitSetup } from "./screens/setup.js";
 
 const FIRST_NAME = "prenom";
 
@@ -370,7 +370,7 @@ function watchConnection() {
 // Démarrage
 // ============================================================
 
-const ACTIONS = { ...SETUP_ACTIONS, ...SCORING_ACTIONS, ...SHARE_ACTIONS, ...RESULTS_ACTIONS, ...REMOVE_ACTIONS, ...CHROME_ACTIONS };
+const ACTIONS = { ...SETUP_ACTIONS, ...MATCHES_ACTIONS, ...SCORING_ACTIONS, ...SHARE_ACTIONS, ...RESULTS_ACTIONS, ...REMOVE_ACTIONS, ...CHROME_ACTIONS };
 
 screen.addEventListener("click", filterTap, true);
 tabs.addEventListener("click", filterTap, true);
@@ -402,6 +402,7 @@ dialog.addEventListener("close", askMissingName);
 
 screen.addEventListener("input", ({ target }) => {
   if (target.id.startsWith("name-")) onNameInput(target);
+  if (target.id === "half-minutes") onMinutesInput(target);
 });
 
 // « toggle » ne remonte pas : on l'écoute à la descente.
