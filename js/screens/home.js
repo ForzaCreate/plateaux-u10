@@ -18,7 +18,7 @@ export function renderHome() {
       </li>`;
   });
   return `
-    <section class="hero">
+    <section class="hero" data-size="${items.length > 0 ? "short" : "tall"}">
       <div class="page">
         <h1>Trois clubs, un plateau</h1>
         <p>Choisissez les équipes, l’appli prépare les rencontres.</p>
@@ -30,7 +30,7 @@ export function renderHome() {
       ${
         items.length > 0
           ? `<ul class="plateau-list">${items.join("")}</ul>`
-          : `<p class="hint">Vos plateaux apparaîtront ici, avec leurs scores et leurs classements.</p>`
+          : `<p class="hint empty">Vos plateaux apparaîtront ici, avec leurs scores et leurs classements.</p>`
       }
     </section>`;
 }

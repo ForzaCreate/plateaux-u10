@@ -5,7 +5,7 @@
 // visite suivante, efface l'ancienne et la page propose de recharger. Après une modification à la
 // main, sans Node, mettre n'importe quelle autre valeur suffit.
 
-const VERSION = "282971b795d8";
+const VERSION = "ea108612be7e";
 
 const PREFIX = "plateaux-u10-";
 const CACHE = PREFIX + VERSION;
@@ -40,9 +40,9 @@ const SHELL = [
   "assets/fonts/inter-latin-ext-400.woff2",
   "assets/fonts/inter-latin-ext-600.woff2",
   "assets/icons/apple-touch-icon.png",
+  "assets/icons/favicon.png",
   "assets/icons/icon-192.png",
   "assets/icons/icon-512.png",
-  "assets/icons/icon.svg",
 ];
 
 // Fichiers que l'on ajoute ou modifie sans toucher au reste (configuration Firebase, logo) :

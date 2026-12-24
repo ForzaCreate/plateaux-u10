@@ -75,6 +75,28 @@ export const matchesUrl = () => `#/p/${esc(app.route.id)}/matchs`;
 
 export const plateauTitle = (plateau) => `<p class="plateau-name">${esc(plateauName(plateau))}</p>`;
 
+// Le terrain vu de dessus, à l'échelle : 100 m entre les lignes d'essai (x = 8 à 108), en-buts de 8 m, lignes
+// tiretées des 5 et des 10 m, pleines des 22 et médiane. Le ballon avance de l'une à l'autre avec les
+// validations ; tout est validé quand il est dans l'en-but. Le texte voisin dit la même chose.
+export function pitchLine(done, total) {
+  const ball = done === total ? 112 : 8 + (100 * done) / total;
+  const line = (x, dashed) => `<line x1="${x}" x2="${x}" y1="0" y2="20" ${dashed ? `class="dashed"` : ""} />`;
+  return `
+    <div class="pitch-line" aria-hidden="true">
+      <svg viewBox="0 0 116 20" preserveAspectRatio="none">
+        <rect width="116" height="20" />
+        ${[8, 30, 58, 86, 108].map((x) => line(x)).join("")}${[13, 48, 68, 103].map((x) => line(x, true)).join("")}
+      </svg>
+      <span class="ball" style="--ball:${((100 * ball) / 116).toFixed(1)}%"></span>
+    </div>`;
+}
+
+// Petit rebond d'un élément qui vient de changer à la touche ; il ne retarde rien.
+export function nudge(element) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  element?.animate([{ scale: 1.14 }, { scale: 1 }], { duration: 160, easing: "ease-out" });
+}
+
 // --- Copie dans le presse-papiers ---
 
 const COPIED_DELAY = 3_000;

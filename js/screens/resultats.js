@@ -34,7 +34,7 @@ export function renderResults(plateau) {
   return `
     <section class="page results">
       ${renderPrintHead(plateau)}
-      <div class="results-head">
+      <div class="page-head results-head">
         <h1>Résultats</h1>
         ${plateauTitle(plateau)}
         <p class="hint">${matchProgress(done, fixtures.length)}.${done < fixtures.length ? " Le total d’un match s’affiche une fois ses mi-temps validées." : ""}</p>
@@ -48,8 +48,13 @@ export function renderResults(plateau) {
 
 const renderPrintHead = (plateau) => `
       <div class="print-only">
-        <h1>${esc(plateauName(plateau))}</h1>
-        <p>${situation(Date.now())}</p>
+        <div class="print-title">
+          <svg viewBox="34 0 292 360" aria-hidden="true"><image href="assets/logo.png" width="360" height="360" /></svg>
+          <div>
+            <h1>${esc(plateauName(plateau))}</h1>
+            <p>${situation(Date.now())}</p>
+          </div>
+        </div>
         <h2>Classement</h2>
         <div class="print-standings">${renderStandingTables(plateau)}</div>
       </div>`;

@@ -27,7 +27,7 @@ const SCOPES = {
 export function renderStandings(plateau) {
   return `
     <section class="page standings">
-      <div>
+      <div class="page-head">
         <h1>Classement</h1>
         ${plateauTitle(plateau)}
       </div>

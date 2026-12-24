@@ -2,7 +2,7 @@
 
 import { buildTeams } from "../fixtures.js";
 import { buildProgram, currentRotation, escapeHtml as esc, plateauName } from "../ui-helpers.js";
-import { halfNote, leftoverNotice, matchesUrl, renderProgram, stateTag, teamBar, teamsOf } from "./common.js";
+import { halfNote, leftoverNotice, matchesUrl, pitchLine, renderProgram, stateTag, teamBar, teamsOf } from "./common.js";
 
 export function renderMatches(plateau) {
   const { config, scores } = plateau;
@@ -16,9 +16,10 @@ export function renderMatches(plateau) {
       : `${done} mi-temps ${done > 1 ? "validées" : "validée"} sur ${halves.length}`;
   return `
     <section class="page matches">
-      <div>
+      <div class="page-head">
         <h1 class="plateau-title">${esc(plateauName(plateau))}</h1>
         <p class="hint">${progress}</p>
+        ${pitchLine(done, halves.length)}
       </div>
       ${leftoverNotice(plateau)}
       ${renderProgram(

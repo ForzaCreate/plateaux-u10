@@ -3,17 +3,18 @@
    ============================================================ */
 
 :root {
-  --navy: #0a1628;
-  --navy-2: #101f36;
-  --navy-3: #162b48;
+  --navy: #172c48; /* le marine du blason, qui s'y fond */
+  --navy-dark: #0a1628;
   --blue: #0072cf;
+  --blue-dark: #005ba6; /* texte bleu sur le papier */
   --gold: #afaa6d;
   --gold-light: #d2ce9c;
   --gold-dark: #67632f;
-  --sand: #f8f7f2;
+  --ring: #d6dae4; /* l'anneau du blason : lignes et textes sur le marine */
+  --paper: #eef1f6; /* le même, très éclairci */
   --ink: #121f33;
   --ink-soft: #4a566a;
-  --line: #c9cbc4;
+  --line: #bdc5d3;
   --white: #fff;
   --danger: #b3261e;
 
@@ -47,7 +48,7 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0;
-  background: var(--sand);
+  background: var(--paper);
   color: var(--ink);
   font: 1rem/1.5 var(--body);
 }
@@ -107,8 +108,47 @@ button {
   outline-offset: 2px;
 }
 
+/* Sur le marine, le bleu ne se voit pas assez. */
+:is(.page-head, .scoring-head, .hero, .is-current) :focus-visible,
+.segmented button[aria-pressed="true"]:focus-visible {
+  outline-color: var(--gold-light);
+}
+
 main {
   flex: 1;
+}
+
+/* Tête d'écran : prolonge l'en-tête sur toute la largeur, jusqu'à la ligne d'essai. */
+.page-head,
+.scoring-head {
+  margin-inline: calc(var(--gutter) * -1);
+  padding-inline: var(--gutter);
+  background: var(--navy);
+  color: var(--white);
+}
+
+.page-head {
+  margin-top: -24px;
+  padding-block: 8px 14px;
+  border-bottom: 3px solid var(--gold);
+}
+
+/* Écran plus large que la page : la bande va jusqu'aux bords, le texte reste aligné. */
+@media (min-width: 801px) {
+  main {
+    overflow-x: clip;
+  }
+
+  .page-head,
+  .scoring-head {
+    margin-inline: calc(50% - 50vw);
+    padding-inline: calc(50vw - 50%);
+  }
+}
+
+.page-head .hint,
+.scoring-head .hint {
+  color: var(--ring);
 }
 
 main:focus {
@@ -154,6 +194,17 @@ main:focus {
   gap: 16px;
 }
 
+/* Écrans sans contenu : les poteaux de l'accueil, en petit. */
+section.notice::before {
+  content: "";
+  width: 54px;
+  height: 64px;
+  border: solid var(--navy);
+  border-width: 0 5px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(var(--navy), var(--navy)) 0 34px / 100% 5px no-repeat;
+}
+
 .info {
   padding: 12px 16px;
   border-left: 4px solid var(--gold);
@@ -178,6 +229,11 @@ main:focus {
   padding-top: env(safe-area-inset-top);
 }
 
+/* Écrans sans tête marine : la ligne d'essai est sous l'en-tête. */
+body:not(:has(.hero, .page-head, .scoring-head)) .topbar {
+  box-shadow: 0 3px 0 var(--gold);
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -200,9 +256,11 @@ main:focus {
   color: var(--gold-light);
 }
 
+/* Le PNG du club a un liseré blanc autour de l'ovale, visible sur le marine : on coupe juste à l'intérieur. */
 .brand-mark img {
   display: block;
-  height: 48px;
+  clip-path: ellipse(39.5% 48.75%);
+  height: 54px;
   width: auto;
 }
 
@@ -410,7 +468,7 @@ body:has(.deleted) .toasts:has(.toast) {
 
 .tabs a[aria-current] {
   border-color: var(--gold-light);
-  background: var(--navy-3);
+  background: var(--navy-dark);
   color: var(--gold-light);
 }
 
@@ -435,18 +493,19 @@ body:has(.deleted) .toasts:has(.toast) {
   text-decoration: none;
 }
 
+/* Marine : le bleu du club reste la couleur de Noisy 1. */
 .button-primary {
-  background: var(--blue);
+  background: var(--navy);
   color: var(--white);
 }
 
 .button-primary:active {
-  background: #005ba6;
+  background: var(--navy-dark);
 }
 
 .button-quiet {
-  border-color: var(--ink);
-  background: transparent;
+  border-color: var(--navy);
+  background: var(--white);
   color: var(--ink);
 }
 
@@ -502,7 +561,7 @@ body:has(.deleted) .toasts:has(.toast) {
 }
 
 .segmented button[aria-pressed="true"] {
-  background: var(--ink);
+  background: var(--navy);
   color: var(--white);
 }
 
@@ -590,9 +649,10 @@ body:has(.deleted) .toasts:has(.toast) {
   max-height: calc(100dvh - 32px);
   padding: 24px 20px;
   border: 0;
-  border-radius: 10px;
+  border-top: 5px solid var(--gold);
+  border-radius: var(--radius);
   color: var(--ink);
-  background: var(--sand);
+  background: var(--white);
 }
 
 .dialog::backdrop {
@@ -623,42 +683,147 @@ body:has(.deleted) .toasts:has(.toast) {
    4. Écran : accueil
    ============================================================ */
 
+/* Le blason franchit la barre des poteaux, plantés sur la ligne d'essai. Version courte : le but à gauche,
+   pour que les plateaux existants se voient sans défiler. body[data-hero] : short ou tall (voir app.js). */
+body[data-hero] {
+  --post: 6px;
+  --bar: 92px; /* du haut des poteaux à la barre */
+  --goal: 92px; /* largeur du but */
+  --pad: 14px;
+  --crest: 76px;
+}
+
 .hero {
-  border-top: 3px solid var(--gold);
-  background: var(--navy-2);
+  border-bottom: 5px solid var(--gold);
+  background: var(--navy);
   color: var(--white);
 }
 
 .hero .page {
+  position: relative;
+  isolation: isolate;
   display: grid;
-  gap: 12px;
-  padding-block: 48px 32px;
+  gap: 8px;
+  max-width: 500px;
+  padding: 8px var(--gutter) 20px calc(var(--gutter) + var(--goal) + 18px);
+}
+
+/* Les poteaux et la barre. */
+.hero .page::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 8px auto 0 var(--gutter);
+  width: var(--goal);
+  border: solid var(--ring);
+  border-width: 0 var(--post);
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(var(--ring), var(--ring)) 0 var(--bar) / 100% var(--post) no-repeat;
+}
+
+/* Leurs protections. */
+.hero .page::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  bottom: 0;
+  left: calc(var(--gutter) - (var(--pad) - var(--post)) / 2);
+  width: calc(var(--goal) + var(--pad) - var(--post));
+  height: 72px;
+  border-radius: 4px 4px 0 0;
+  background:
+    linear-gradient(var(--blue), var(--blue)) left / var(--pad) 100% no-repeat,
+    linear-gradient(var(--blue), var(--blue)) right / var(--pad) 100% no-repeat;
+}
+
+/* Le blason de l'en-tête prend sa place au-dessus de la barre. */
+body[data-hero] .brand-mark {
+  position: absolute;
+  top: calc(100% + 13px);
+  left: calc(max(0px, (100% - 500px) / 2) + var(--gutter) + var(--goal) / 2);
+  translate: -50%;
+}
+
+body[data-hero] .brand-mark img {
+  height: var(--crest);
 }
 
 .hero h1 {
-  max-width: 8em;
-  font-size: clamp(3.25rem, 17vw, 5.5rem);
-  line-height: 0.88;
+  font-size: clamp(2.5rem, 11.5vw, 3.5rem);
+  line-height: 0.9;
+}
+
+.hero p {
+  line-height: 1.4;
 }
 
 .hero .button {
-  margin-top: 20px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  background: var(--gold-light);
+  color: var(--navy);
+}
+
+.hero .button:active {
+  background: var(--gold);
+}
+
+/* Aucun plateau encore, et assez de hauteur : le but encadre tout le titre. Blason à 132 px, net partout. */
+@media (min-height: 560px) {
+  body[data-hero="tall"] {
+    --post: 8px;
+    --bar: 166px;
+    --goal: calc(min(100vw, 500px) - 2 * var(--gutter));
+    --pad: 22px;
+    --crest: 132px;
+  }
+
+  body[data-hero="tall"] .brand-mark {
+    top: calc(100% + 22px);
+    left: 50%;
+  }
+
+  [data-hero="tall"] .hero .page {
+    gap: 12px;
+    padding: calc(var(--bar) + 36px) calc(var(--gutter) + 26px) 24px;
+  }
+
+  [data-hero="tall"] .hero .page::after {
+    height: 96px;
+  }
+
+  [data-hero="tall"] .hero h1 {
+    font-size: clamp(2.5rem, 14.5vw, 4.5rem);
+  }
+}
+
+/* Place d'un plateau à venir, tracée en tireté comme une ligne intérieure. */
+.empty {
+  margin-top: 12px;
+  padding: 20px 16px;
+  border: 3px dashed var(--line);
+  border-radius: var(--radius);
 }
 
 .plateau-list {
-  margin-top: 8px;
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .plateau-list li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px;
-  border-bottom: 1px solid var(--line);
+  grid-template-columns: minmax(0, 1fr) 100px;
+  border-left: 5px solid var(--navy);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--white);
 }
 
 .plateau-link {
   display: block;
   min-height: 72px;
-  padding: 14px 12px 14px 0;
+  padding: 14px 12px;
   color: inherit;
   text-decoration: none;
 }
@@ -679,7 +844,7 @@ body:has(.deleted) .toasts:has(.toast) {
   position: relative;
   margin-block: 8px;
   min-height: var(--touch);
-  padding: 4px 0 4px 12px;
+  padding: 4px 8px 4px 12px;
   border: 0;
   border-left: 1px solid var(--line);
   background: none;
@@ -712,7 +877,7 @@ h2 + .hint {
 
 .clubs {
   display: grid;
-  gap: 32px;
+  gap: 20px;
 }
 
 .block {
@@ -722,17 +887,54 @@ h2 + .hint {
   min-width: 0;
 }
 
-/* La bande reprend la couleur du club, comme un maillot. */
+/* Une feuille par club : sa bande de couleur, et le maillot de chaque équipe. */
+.club {
+  padding: 0 12px 14px;
+  border-radius: var(--radius);
+  background: var(--white);
+}
+
 .club h2 {
-  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 60px;
+  margin-inline: -12px;
+  padding: 6px 12px;
+  border-radius: var(--radius) var(--radius) 0 0;
   background: var(--team);
   color: var(--on-team);
+}
+
+.club h2 > span {
+  flex: 1;
+}
+
+/* Le contour reprend la couleur du texte de la bande : un maillot de même couleur s'en détache. */
+.jersey {
+  flex: none;
+  width: 50px;
+  overflow: visible;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.jersey path {
+  fill: var(--shirt);
+}
+
+.jersey text {
+  fill: var(--number);
+  stroke: none;
+  font: 800 23px/1 var(--display);
+  text-anchor: middle;
 }
 
 .palette {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
+  gap: 6px;
 }
 
 .swatch {
@@ -745,7 +947,7 @@ h2 + .hint {
 }
 
 .swatch[aria-pressed="true"] {
-  box-shadow: 0 0 0 3px var(--sand), 0 0 0 6px var(--ink);
+  box-shadow: 0 0 0 2px var(--white), 0 0 0 5px var(--ink);
 }
 
 .swatch[aria-pressed="true"]::after {
@@ -772,7 +974,7 @@ h2 + .hint {
 
 /* Près du dernier club, pas à mi-chemin de la section suivante. */
 #add-club {
-  margin-top: -20px;
+  margin-top: -24px;
 }
 
 /* Aperçu des rotations */
@@ -800,6 +1002,11 @@ h2 + .hint {
   grid-template-columns: 26px minmax(0, 1fr);
   gap: 6px 8px;
   counter-increment: rotation;
+}
+
+.rotation:not(.is-current) + .rotation:not(.is-current) {
+  padding-top: 16px;
+  border-top: 2px dashed var(--line);
 }
 
 .rotation::before {
@@ -979,7 +1186,7 @@ h2 + .hint {
   gap: 8px;
   margin-inline: calc(var(--gutter) * -1);
   padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
-  background: var(--sand);
+  background: var(--paper);
   border-top: 1px solid var(--line);
 }
 
@@ -993,12 +1200,59 @@ h2 + .hint {
 
 .matches {
   display: grid;
-  gap: 24px;
+  gap: 12px;
+}
+
+/* Plus serré qu'ailleurs : la rotation à jouer ne descend pas. */
+.matches .page-head {
+  padding-block: 4px 11px;
+}
+
+.matches .rotations {
+  margin-top: 8px;
 }
 
 .plateau-title {
   font-size: 1.625rem;
   overflow-wrap: anywhere;
+}
+
+/* Le terrain vu de dessus, lignes à l'échelle : le ballon avance avec les validations. */
+.pitch-line {
+  position: relative;
+  height: 16px;
+  margin-top: 6px;
+}
+
+.pitch-line svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--ring);
+  stroke-width: 2;
+}
+
+.pitch-line line,
+.pitch-line rect {
+  vector-effect: non-scaling-stroke;
+}
+
+.pitch-line .dashed {
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+
+.pitch-line .ball {
+  position: absolute;
+  top: 50%;
+  left: var(--ball);
+  width: 21px;
+  height: 14px;
+  border: 2px solid var(--navy);
+  border-radius: 50%;
+  background: var(--gold-light);
+  translate: -50% -50%;
 }
 
 .match-link {
@@ -1144,6 +1398,8 @@ h2 + .hint {
 }
 
 .scoring-head {
+  margin-top: -8px;
+  padding-block: 8px 12px;
   display: grid;
   grid-template-columns: var(--touch) minmax(0, 1fr) auto;
   align-items: center;
@@ -1170,6 +1426,10 @@ h2 + .hint {
   color: inherit;
 }
 
+.back:focus-visible {
+  outline-offset: -5px;
+}
+
 .back svg {
   width: 32px;
   fill: none;
@@ -1177,9 +1437,10 @@ h2 + .hint {
   stroke-width: 3;
 }
 
-/* Un aplat par équipe, comme les deux moitiés d'un tableau d'affichage. */
+/* Un aplat par équipe, de part et d'autre de la ligne médiane. */
 .counters {
   display: grid;
+  margin-top: -12px;
   margin-inline: calc(var(--gutter) * -1);
 }
 
@@ -1187,7 +1448,8 @@ h2 + .hint {
   display: grid;
   grid-template-columns: 84px minmax(0, 1fr) 84px;
   align-items: center;
-  padding: 12px var(--gutter) 16px;
+  padding: 8px var(--gutter) 16px;
+  border-top: 4px solid var(--white); /* sépare aussi une équipe noire de la tête marine */
   background: var(--team);
   color: var(--on-team);
 }
@@ -1297,8 +1559,9 @@ h2 + .hint {
 }
 
 .standing thead th {
-  padding-block: 8px 2px;
-  color: var(--ink-soft);
+  padding-block: 8px;
+  background: var(--navy);
+  color: var(--white);
   font-size: 0.8125rem;
   font-weight: 600;
 }
@@ -1307,13 +1570,23 @@ h2 + .hint {
   text-decoration: none;
 }
 
+.standing table,
+.sheet tbody {
+  background: var(--white);
+}
+
+.standing .hint + table {
+  margin-top: 6px;
+}
+
 .standing thead th:first-child {
-  width: 34px;
+  width: 38px;
 }
 
 /* Le filet sépare la valeur qui classe de la colonne voisine, même avec une police plus large. */
 .standing thead th:last-child {
-  width: 74px;
+  width: 76px;
+  padding-right: 10px;
   text-align: right;
 }
 
@@ -1346,6 +1619,7 @@ h2 + .hint {
 
 .standing .rank {
   font: 800 2rem/1 var(--display);
+  padding-left: 9px;
   color: var(--gold-dark);
   text-align: left;
   vertical-align: top;
@@ -1364,6 +1638,7 @@ h2 + .hint {
 
 /* La valeur qui classe : points, ou moyenne. */
 .standing .key {
+  padding-right: 10px;
   font: 800 2.125rem/1 var(--display);
   text-align: right;
   vertical-align: middle;
@@ -1442,11 +1717,6 @@ h2 + .hint {
   gap: 22px;
 }
 
-.sheet {
-  padding-top: 10px;
-  border-top: 2px solid var(--ink);
-}
-
 .sheet th,
 .sheet td {
   padding: 0;
@@ -1455,22 +1725,23 @@ h2 + .hint {
 
 .sheet thead th {
   width: 64px;
-  padding-bottom: 6px;
-  color: var(--ink-soft);
+  padding-block: 6px;
+  background: var(--navy);
+  color: var(--white);
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.2;
-  vertical-align: bottom;
+  vertical-align: middle;
 }
 
 .sheet thead th:first-child {
   width: auto;
+  padding-left: 10px;
   text-align: left;
 }
 
 .sheet-number {
-  font: 800 2rem/1 var(--display);
-  color: var(--gold-dark);
+  font: 800 1.625rem/1 var(--display);
 }
 
 .sheet .team {
@@ -1484,8 +1755,8 @@ h2 + .hint {
   font: 700 1.625rem/1 var(--display);
 }
 
-.sheet tbody tr + tr > * {
-  border-top: 2px solid var(--sand);
+.sheet tbody tr > * {
+  border-top: 2px solid var(--paper);
 }
 
 /* Total sur fond sombre : le match est terminé, le résultat peut être recopié. */
@@ -1495,13 +1766,13 @@ h2 + .hint {
 }
 
 .sheet tbody .total[data-state="done"] {
-  background: var(--ink);
+  background: var(--navy);
   color: var(--white);
 }
 
 /* Score pas encore validé : il peut changer, il ne se recopie pas. */
 .sheet tbody td[data-state="live"] {
-  color: var(--blue);
+  color: var(--blue-dark);
 }
 
 .sheet tbody td[data-state="todo"] {
@@ -1524,7 +1795,7 @@ h2 + .hint {
 }
 
 .pending[data-state="live"] {
-  color: var(--blue);
+  color: var(--blue-dark);
 }
 
 .sheet-notes {
@@ -1587,6 +1858,10 @@ h2 + .hint {
 .plateau-name {
   font: 700 1.25rem/1.2 var(--display);
   overflow-wrap: anywhere;
+}
+
+.share-qr .qr {
+  border-radius: var(--radius);
 }
 
 .qr {
@@ -1725,7 +2000,7 @@ h2 + .hint {
 
 @media print {
   :root {
-    --sand: #fff;
+    --paper: #fff;
     --ink: #000;
     --ink-soft: #000;
     --gold-dark: #000;
@@ -1762,6 +2037,51 @@ h2 + .hint {
 
   .print-only {
     display: block;
+  }
+
+  /* Le blason à gauche du titre, en image de contenu : il s'imprime même sans les arrière-plans. */
+  .print-title {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 4mm;
+  }
+
+  .print-title svg {
+    clip-path: ellipse(48.7% 48.75%);
+    width: 11mm;
+    height: 13.5mm;
+  }
+
+  .page-head,
+  .standing thead th,
+  .sheet thead th {
+    background: none;
+    color: #000;
+  }
+
+  .page-head {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .standing thead th {
+    padding-block: 2mm 0.5mm;
+  }
+
+  .standing .rank,
+  .sheet thead th:first-child {
+    padding-left: 0;
+  }
+
+  .standing .key,
+  .standing thead th:last-child {
+    padding-right: 0;
+  }
+
+  .page-head .hint {
+    color: #000;
   }
 
   .print-only h1 {
@@ -1892,7 +2212,7 @@ h2 + .hint {
     width: calc(50% - 5mm);
     margin-bottom: 3mm;
     padding-top: 1mm;
-    border-width: 0.4mm;
+    border-top: 0.4mm solid #000;
     vertical-align: top;
     break-inside: avoid;
   }
@@ -1903,7 +2223,7 @@ h2 + .hint {
 
   .sheet thead th {
     width: 15mm;
-    padding-bottom: 0.6mm;
+    padding-block: 0 0.6mm;
   }
 
   .sheet-number {
@@ -1923,7 +2243,12 @@ h2 + .hint {
     font-size: 1.3125rem;
   }
 
-  .sheet tbody tr + tr > * {
+  .sheet tbody tr:first-child > th {
+    border-top: 0;
+  }
+
+  .sheet tbody td,
+  .sheet tbody tr + tr > th {
     border-top: 1px solid var(--line);
   }
 

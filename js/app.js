@@ -250,6 +250,10 @@ const TABS = [["matchs", "Matchs"], ["classement", "Classement"], ["resultats", 
 // Menu de l'en-tête et onglets du bas.
 function showChrome() {
   const { route, plateau } = app;
+  // À l'accueil, le blason de l'en-tête passe entre les poteaux (section 4 de style.css).
+  const hero = screen.querySelector(".hero");
+  if (hero) document.body.dataset.hero = hero.dataset.size;
+  else delete document.body.dataset.hero;
   tabs.hidden = !plateau || !TABS.some(([name]) => name === route.screen);
   tabs.innerHTML = tabs.hidden
     ? ""

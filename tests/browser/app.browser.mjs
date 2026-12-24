@@ -102,6 +102,9 @@ async function enterScore(page, id, a, b) {
   await page.waitForSelector(".matches");
 }
 
+// Place du ballon sur le terrain de l'écran Matchs, longueur du terrain comprise entre 0 et 100 %.
+const ballPosition = (page) => page.locator(".pitch-line .ball").evaluate((ball) => ball.style.getPropertyValue("--ball"));
+
 for (const viewport of SIZES) {
   const size = `${viewport.width}x${viewport.height}`;
   test(`parcours complet, 2+2+1 sur 2 terrains, ${size}`, async () => {
@@ -117,6 +120,7 @@ for (const viewport of SIZES) {
     await launchPlateau(page, "Camille");
     await assertFits(page);
     assert.equal(await page.locator(".match-link").count(), 14);
+    assert.equal(await ballPosition(page), "6.9%", "ballon sur la ligne d'essai : rien n'est validé");
 
     await enterScore(page, "c0t1-c1t1-h1", 2, 1);
     await enterScore(page, "c0t1-c1t1-h2", 1, 1);
@@ -214,6 +218,12 @@ for (const [name, options, expected] of [
     const page = await newPhone({ viewport: SIZES[0] });
     await openSavedPlateau(page, options);
     const inOrder = await page.locator(".sheet-number").allInnerTexts();
+    assert.equal(await page.locator(".pitch-line").count(), 0, "pas de terrain sur Résultats");
+    if (options.finished) {
+      await tab(page, "matchs");
+      await page.waitForSelector(".matches");
+      assert.equal(await ballPosition(page), "96.6%", "tout est validé : ballon dans l'en-but");
+    }
     // Mêmes tableaux et mêmes règles que sur l'écran Classement.
     await tab(page, "classement");
     await page.waitForSelector(".standings");
@@ -403,6 +413,10 @@ test("trois clubs par défaut : « Ajouter un club » est la seule nouveauté de
   await fillSetup(page);
   assert.equal(await page.locator(".club").count(), 3);
   assert.equal(await page.locator("[data-action=removeClub], .rotation-count").count(), 0);
+  const jerseys = await page.locator(".club").evaluateAll((clubs) =>
+    clubs.map((club) => [...club.querySelectorAll(".jersey")].map((jersey) => jersey.textContent.trim())),
+  );
+  assert.deepEqual(jerseys, [["1", "2"], ["1", "2"], [""]], "un maillot par équipe, numéroté si le club en a deux");
   assert.equal(await page.innerText("#add-club"), "Ajouter un club");
   await assertFits(page);
   await shot(page, "mise-en-place-3-clubs", true);

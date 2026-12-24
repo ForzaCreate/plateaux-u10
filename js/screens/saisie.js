@@ -5,7 +5,7 @@ import { buildTeams } from "../fixtures.js";
 import { SCORE_MAX, canEdit, clubMarks, explainRefusal, locateOp } from "../state.js";
 import { bump, isLocalLeftover, markDone, userMessage } from "../store.js";
 import { HALF_NAMES, buildProgram, escapeHtml as esc, formatTime, lockNotice } from "../ui-helpers.js";
-import { matchesUrl, stateTag, teamBar, teamStyle, teamsOf } from "./common.js";
+import { matchesUrl, nudge, stateTag, teamBar, teamStyle, teamsOf } from "./common.js";
 
 // La mi-temps demandée par l'adresse, ou null si elle ne se joue plus. Après un changement
 // de mise en place, la rencontre peut avoir changé de sens ou d'identifiant : locateOp la retrouve, et
@@ -107,11 +107,14 @@ async function saveHalf(save) {
 function setHalfDone(done) {
   ignoreTaps(600, "actionbar");
   saveHalf((id, fixtureId, half, by) => markDone(id, fixtureId, half, done, by));
+  nudge(document.querySelector(".scoring-head .state"));
 }
 
 export const SCORING_ACTIONS = {
-  bump: ({ side, delta }) =>
-    saveHalf((id, fixtureId, half, by) => bump(id, fixtureId, half, side, Number(delta), by)),
+  bump: ({ side, delta }, event) => {
+    saveHalf((id, fixtureId, half, by) => bump(id, fixtureId, half, side, Number(delta), by));
+    nudge(event.target.closest(".counter")?.querySelector(".score"));
+  },
   validate: () => setHalfDone(true),
   reopen: () => setHalfDone(false),
   // Revenir en arrière plutôt qu'avancer : le bouton Retour du téléphone ne repasse pas par chaque saisie.

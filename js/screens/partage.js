@@ -49,7 +49,7 @@ function qrSvg() {
 export function renderShare(plateau) {
   return `
     <section class="page share">
-      <div>
+      <div class="page-head">
         <h1>Partage</h1>
         ${plateauTitle(plateau)}
       </div>

@@ -8,6 +8,7 @@ import {
   buildProgram,
   canMove,
   carryAdjustments,
+  contrastColor,
   duplicateIndex,
   escapeHtml as esc,
   fixtureChoice,
@@ -85,7 +86,7 @@ export function renderSetup(plateau) {
   const { draft } = app;
   return `
     <form class="page setup" id="setup" novalidate>
-      <h1>${plateau ? "Modifier la mise en place" : "Nouveau plateau"}</h1>
+      <h1 class="page-head">${plateau ? "Modifier la mise en place" : "Nouveau plateau"}</h1>
       <div class="clubs">${draft.clubs.map(renderClub).join("")}</div>
       ${draft.clubs.length < MAX_CLUBS ? `<button type="button" class="text-button" id="add-club" data-action="addClub">Ajouter un club</button>` : ""}
       <datalist id="noms-connus">${knownNames().map((name) => `<option value="${esc(name)}"></option>`).join("")}</datalist>
@@ -120,7 +121,7 @@ export function renderSetup(plateau) {
 
 function renderClub(club, index) {
   const { draft } = app;
-  const team = draftTeams(draft).find((t) => t.club === index);
+  const teams = draftTeams(draft).filter((t) => t.club === index);
   const title = index === 0 ? "Noisy-le-Grand" : `Club ${index + 1}`;
   const data = `data-club="${index}"`;
   const duplicate = duplicateIndex(validateClubs(draft.clubs).clubs) === index;
@@ -132,8 +133,8 @@ function renderClub(club, index) {
         aria-invalid="${duplicate}" aria-describedby="setup-error" />
     </label>`;
   return `
-    <section class="block club" id="club-${index}" style="${teamStyle(team.color)}">
-      <h2>${title}</h2>
+    <section class="block club" id="club-${index}" style="${teamStyle(teams[0].color)}">
+      <h2><span>${title}</span>${teams.map((team) => renderJersey(team, teams.length)).join("")}</h2>
       ${index === 0 ? "" : nameField}
       ${segmented({
         id: `teams-${index}`,
@@ -147,6 +148,13 @@ function renderClub(club, index) {
       ${index < MIN_CLUBS ? "" : `<button type="button" class="text-button" id="remove-club-${index}" data-action="removeClub" ${data}>Retirer ce club<span class="visually-hidden"> (${title})</span></button>`}
     </section>`;
 }
+
+// Le maillot de l'équipe, à sa couleur, avec son numéro dans le dos si le club en a deux.
+const renderJersey = ({ num, color }, count) => `
+  <svg class="jersey" viewBox="0 0 50 44" style="--shirt:${esc(color)};--number:${contrastColor(color)}" aria-hidden="true">
+    <path d="M17 3 6 8 1 21l9 3 2-5v23h26V19l2 5 9-3-5-13-11-5q-8 7-16 0Z" />
+    ${count > 1 ? `<text x="25" y="34">${num}</text>` : ""}
+  </svg>`;
 
 function renderPalette(club, index) {
   const taken = app.draft.clubs.filter((_, other) => other !== 0 && other !== index).map((other) => other.color);
@@ -229,7 +237,7 @@ function renderSetupReadOnly({ config }) {
   const teams = buildTeams(config.clubs);
   return `
     <div class="page setup">
-      <h1>Mise en place</h1>
+      <h1 class="page-head">Mise en place</h1>
       <p class="info">Seul l’éducateur qui a créé ce plateau peut modifier la mise en place, depuis le téléphone utilisé pour le créer.</p>
       <section class="block">
         <h2>Équipes</h2>
