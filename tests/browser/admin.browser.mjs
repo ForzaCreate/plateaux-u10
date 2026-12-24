@@ -39,12 +39,12 @@ async function setup({ code = CODE, plateaux = [], rules, viewport = SIZES[1] } 
   const firebase = createFakeFirebase(browser, { rules });
   firebase.write("admin/code", code);
   for (const item of plateaux) firebase.write(`plateaux/${item.id}`, item);
-  return { firebase, ...(await openPhone(firebase, "romain", viewport)) };
+  return { firebase, ...(await openPhone(firebase, "chef", viewport)) };
 }
 
 async function openPhone(firebase, name, viewport = SIZES[1]) {
   const phone = await firebase.phone(name, { viewport, hasTouch: true });
-  await phone.context.addInitScript(() => localStorage.setItem("prenom", "Romain"));
+  await phone.context.addInitScript(() => localStorage.setItem("prenom", "Camille"));
   phone.page.on("console", (message) => logs.push(message.text()));
   return { phone, page: phone.page };
 }
@@ -81,10 +81,10 @@ for (const viewport of SIZES) {
     const { firebase, page } = await setup({
       viewport,
       plateaux: [
-        plateau("vieux", { days: 95, owner: "u-romain" }),
+        plateau("vieux", { days: 95, owner: "u-chef" }),
         plateau("recent", { days: 2, done: 1 }),
         plateau("moyen", { days: 40, names: ["Rugby Club de Champs-sur-Marne", "Bry"], done: 3 }),
-        plateau("mien", { days: 5, owner: "u-romain" }),
+        plateau("mien", { days: 5, owner: "u-chef" }),
         plateau("autre", { days: 12 }),
       ],
     });
@@ -118,7 +118,7 @@ for (const viewport of SIZES) {
 
     await login(page);
     await page.waitForSelector("#admin-list");
-    assert.equal(firebase.get("admins/u-romain"), CODE);
+    assert.equal(firebase.get("admins/u-chef"), CODE);
     assert.equal(await textOf(page, ".admin-head .hint"), "7 plateaux enregistrés");
     const list = await rows(page);
     assert.deepEqual(list.map((row) => row.match(/\d\d\/\d\d/)?.[0]), [...[2, 5, 8, 12, 40, 95].map((days) => formatDay(days).slice(0, 5)), undefined]);
@@ -241,7 +241,7 @@ for (const [label, code, typed] of [["un nombre", 1234, "1234"], ["un nombre, z�
     await page.waitForSelector("text=Accès refusé.");
     await login(page, typed);
     await page.waitForSelector("#admin-list");
-    assert.equal(firebase.get("admins/u-romain"), code);
+    assert.equal(firebase.get("admins/u-chef"), code);
     await page.reload();
     await page.waitForSelector("#admin-list");
     await pause(page);
@@ -272,7 +272,7 @@ test("mot de passe trop long : l'écran le dit au lieu de le couper", async () =
 
 test("suppression groupée : la confirmation compte les siens et les illisibles, jamais les dates futures ou inconnues", async () => {
   const { firebase, page } = await setup({
-    plateaux: [plateau("a", { days: 40, owner: "u-romain" }), plateau("b", { days: 50, owner: "u-romain" }), plateau("c", { days: 60 }), plateau("futur", { days: -400 })],
+    plateaux: [plateau("a", { days: 40, owner: "u-chef" }), plateau("b", { days: 50, owner: "u-chef" }), plateau("c", { days: 60 }), plateau("futur", { days: -400 })],
   });
   firebase.db.plateaux.abime = { ...plateau("abime", { days: 70 }), config: "zzz" }; // en contournant les règles
   firebase.db.plateaux.sansdate = "zzz";
@@ -323,7 +323,7 @@ test("sans réseau : rien ne part, la liste reste, et « Réessayer » reprend",
   await setNetwork(page, true);
   await page.waitForTimeout(300);
   assert.ok(firebase.get("plateaux/p"), "rien ne part au retour du réseau");
-  assert.equal(firebase.get("admins/u-romain"), CODE);
+  assert.equal(firebase.get("admins/u-chef"), CODE);
 
   firebase.write("plateaux/r", plateau("r", { days: 1 }));
   await page.click("text=Actualiser");
