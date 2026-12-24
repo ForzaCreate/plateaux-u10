@@ -15,4 +15,12 @@
 //   appId: "1:1234567890:web:abcdef",
 // };
 
-export default null;
+export default {
+  apiKey: "AIzaSyBlAQJo6DaUdmcWZnKKiZcr_hK47Qbe5_k",
+  authDomain: "plateaux-u10.firebaseapp.com",
+  databaseURL: "https://plateaux-u10-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "plateaux-u10",
+  storageBucket: "plateaux-u10.firebasestorage.app",
+  messagingSenderId: "887852971642",
+  appId: "1:887852971642:web:4f0f8ffa4bb3c1415dadc3",
+};
