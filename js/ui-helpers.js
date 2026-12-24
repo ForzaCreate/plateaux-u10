@@ -2,6 +2,7 @@
 
 import { buildSeries, buildTeams, scheduleRotations } from "./fixtures.js";
 import { COMPARE, REQUIRED_HALVES, computeStandings, countsForFirsts, matchResult } from "./standings.js";
+import { currentTeamId } from "./state.js";
 
 // --- Texte et navigation ---
 
@@ -125,11 +126,14 @@ export function carryAdjustments(previous, before, after) {
       if (!order.includes(key)) order.splice(order.indexOf(wanted[index - 1]) + 1, 0, key);
     });
   }
-  // Les deux rencontres d'une mi-temps proposées forment un bloc (voir toBlocks).
+  // Les deux rencontres d'une mi-temps proposées forment un bloc (voir toBlocks). Il garde la place que
+  // l'utilisateur lui a donnée ; s'il vient d'apparaître, il ferme les séries, comme dans l'ordre proposé.
   const [first, second] = after.filter((fixture) => fixtureChoice(fixture) === "half").map(({ id }) => teamsKey(id));
   if (reordered && second && !chosen.has(first) && !chosen.has(second)) {
-    order = order.filter((key) => key !== second);
-    order.splice(order.indexOf(first) + 1, 0, second);
+    const wasBlock = [first, second].every((key) => modes.get(key)?.startsWith("half"));
+    order = order.filter((key) => key !== second && (wasBlock || key !== first));
+    if (wasBlock) order.splice(order.indexOf(first) + 1, 0, second);
+    else order.push(first, second);
   }
 
   const adjusted = new Map(
@@ -138,13 +142,24 @@ export function carryAdjustments(previous, before, after) {
   return { fixtures: order.map((key) => adjusted.get(key)), lost };
 }
 
+// Les rencontres après le retrait d'un club, telles que carryAdjustments les attend : les clubs
+// suivants remontent d'une place, et les rencontres du club retiré ne correspondent plus à rien.
+export function removeClubFrom(fixtures, removed) {
+  const rename = (_, digit) => {
+    const club = Number(digit);
+    return club === removed ? `x${club}` : `c${club > removed ? club - 1 : club}`;
+  };
+  return fixtures.map((fixture) => ({ ...fixture, id: fixture.id.replace(/c(\d)/g, rename) }));
+}
+
 // --- Scores perdus par un changement de mise en place ---
 
-export function lostHalves(before, after) {
+// renumber : nouvel identifiant d'une équipe, si des clubs ont changé de place (voir teamRenumbering).
+export function lostHalves(before, after, renumber = (id) => id) {
   const kept = new Map(Object.entries(after.scores).map(([id, halves]) => [teamsKey(id), halves]));
   return Object.entries(before.scores).flatMap(([fixtureId, halves]) =>
     Object.entries(halves)
-      .filter(([half]) => !kept.get(teamsKey(fixtureId))?.[half])
+      .filter(([half]) => !kept.get(teamsKey(fixtureId.split("-").map(renumber).join("-")))?.[half])
       .map(([half, { a, b }]) => ({ fixtureId, half, a, b })),
   );
 }
@@ -176,6 +191,13 @@ export function buildProgram({ fixtures, terrains }) {
     { half: "h1", title: "Première série", note: "1res mi-temps", rotations: scheduleRotations(serie1, fixtures, terrains) },
     { half: "h2", title: "Deuxième série", note: "2es mi-temps", rotations: scheduleRotations(serie2, fixtures, terrains) },
   ];
+}
+
+// « 7 rotations par série » ; les deux nombres diffèrent si des rencontres sont réduites à une mi-temps.
+export function rotationCount(program) {
+  const [first, second] = program.map(({ rotations }) => rotations.length);
+  const count = `${first} ${first > 1 ? "rotations" : "rotation"}`;
+  return first === second ? `${count} par série` : `${count} en première série, ${second} en deuxième`;
 }
 
 // Première rotation dont une mi-temps n'est pas validée ; null quand tout est joué.
@@ -210,10 +232,29 @@ export function lockNotice({ doneBy, uid }, owner) {
   return `Validée par ${doneBy}. ${allowed} la corriger.`;
 }
 
+// La rencontre d'une saisie refusée, avec les noms que la personne a vus (clubs, keys : voir clubMarks, state.js).
+export function entryMatch(plateau, { fixtureId, clubs, keys }) {
+  const teams = plateau ? buildTeams(plateau.config.clubs) : [];
+  const name = (id) => {
+    const current = plateau && currentTeamId(plateau, id, keys);
+    const team = teams.find((other) => other.id === current);
+    if (team) return team.name;
+    const club = clubs?.[Number(id[1])];
+    if (!club) return "équipe retirée";
+    const seen = id.endsWith("t2") ? `${club} 2` : club;
+    if (!plateau) return seen;
+    return `${seen} (${current ? "équipe retirée" : "club retiré"})`;
+  };
+  return fixtureId.split("-").map(name).join(" – ");
+}
+
 export function refusalMessage({ match, half, doneBy, reason }) {
   const cause = doneBy ? `mi-temps validée par ${doneBy}.` : reason.charAt(0).toLowerCase() + reason.slice(1);
   return `Votre saisie sur ${match} (${HALF_NAMES[half]}) n’a pas été enregistrée : ${cause}`;
 }
+
+export const deletedMessage = (plateau) =>
+  `${plateau ?? "Un plateau"} a été supprimé par l’organisateur : vos saisies pas encore envoyées n’ont pas été enregistrées.`;
 
 // --- Classements et résultats ---
 

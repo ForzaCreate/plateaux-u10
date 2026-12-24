@@ -6,11 +6,10 @@
 // Les écrans importent ce module et réciproquement : ils ne doivent s'en servir que dans
 // leurs fonctions, jamais au chargement.
 
-import { buildTeams } from "./fixtures.js";
-import { initStore, isUnreadable, onConnection, onRejected, onReloadNeeded, watchPlateau } from "./store.js";
-import { FIRST_NAME_MAX, cleanFirstName, escapeHtml as esc, parseRoute, refusalMessage } from "./ui-helpers.js";
+import { SignInRefused, canDelete, initStore, isDeleted, isUnreadable, onConnection, onRejected, onReloadNeeded, watchPlateau } from "./store.js";
+import { FIRST_NAME_MAX, cleanFirstName, deletedMessage, entryMatch, escapeHtml as esc, parseRoute, refusalMessage } from "./ui-helpers.js";
 import { renderStandings } from "./screens/classement.js";
-import { renderHome } from "./screens/home.js";
+import { REMOVE_ACTIONS, renderHome } from "./screens/home.js";
 import { renderMatches } from "./screens/matchs.js";
 import { SHARE_ACTIONS, loadQrLibrary, renderShare } from "./screens/partage.js";
 import { RESULTS_ACTIONS, renderResults } from "./screens/resultats.js";
@@ -32,6 +31,8 @@ export const app = {
   draft: null, // mise en place en cours de modification
   stopWatching: null,
   openedFromList: false, // la saisie a été ouverte depuis la liste des matchs
+  wasOpen: false, // le plateau de l'adresse a été affiché depuis son ouverture
+  removing: null, // identifiant du plateau que l'utilisateur est en train de supprimer
 };
 
 // ============================================================
@@ -51,7 +52,7 @@ const SCREENS = {
 
 function render(route, plateau) {
   if (route.id && plateau === undefined) return `<p class="page notice">Chargement du plateau…</p>`;
-  if (route.id && plateau === null) return isUnreadable(route.id) ? renderUnreadable() : renderNotFound();
+  if (route.id && plateau === null) return renderMissing(route.id);
   return SCREENS[route.screen](plateau);
 }
 
@@ -98,6 +99,7 @@ function onRoute() {
     app.stopWatching?.();
     app.stopWatching = null;
     app.plateau = undefined;
+    app.wasOpen = false;
   }
   if (route.screen === "saisie") app.openedFromList = app.route.screen === "matchs" && app.route.id === route.id;
   app.route = route;
@@ -135,9 +137,11 @@ function filterTap(event) {
 }
 
 function onPlateau(plateau) {
+  if (!plateau && app.removing === app.route.id && isDeleted(app.removing)) return; // retour à l'accueil imminent
   const wasShown = Boolean(app.plateau);
   const editing = plateau && app.draft;
   app.plateau = plateau;
+  if (plateau) app.wasOpen = true;
   // Un score saisi ailleurs ne doit pas effacer la mise en place en cours de modification.
   if (editing) return;
   app.draft = app.route.screen === "setup" && isOwner(plateau) ? draftFrom(plateau) : null;
@@ -145,17 +149,46 @@ function onPlateau(plateau) {
     refresh();
     return;
   }
+  if (!plateau && dialog.open) dialog.close(); // rien à confirmer ni à scanner sur un plateau disparu
   show();
   onPlateauShown();
 }
 
 export const isOwner = (plateau) => Boolean(plateau) && plateau.owner === app.uid;
 
+function renderMissing(id) {
+  if (isUnreadable(id)) return renderUnreadable();
+  if (isDeleted(id)) return renderDeleted();
+  return app.wasOpen ? renderForgotten() : renderNotFound();
+}
+
+function renderDeleted() {
+  return `
+    <section class="page notice deleted">
+      <h1>Ce plateau a été supprimé par l’organisateur</h1>
+      <p>Ses scores et ses classements ne sont plus consultables.</p>
+      <a class="button button-primary" href="#/">Retour à l’accueil</a>
+    </section>`;
+}
+
+// Le plateau était affiché et n'est plus sur ce téléphone, sans avoir été supprimé : retiré de la liste
+// dans un autre onglet. Recharger la page le redemande au serveur.
+function renderForgotten() {
+  return `
+    <section class="page notice">
+      <h1>Plateau retiré de ce téléphone</h1>
+      <p>Il a été retiré de la liste de ce téléphone. Rien n’a changé pour les autres éducateurs.</p>
+      <button type="button" class="button button-primary" data-action="reload">Rouvrir le plateau</button>
+      <a class="button button-quiet" href="#/">Retour à l’accueil</a>
+    </section>`;
+}
+
+// Sur un téléphone qui n'a jamais ouvert ce plateau, rien ne dit s'il a existé.
 function renderNotFound() {
   return `
     <section class="page notice">
       <h1>Plateau introuvable</h1>
-      <p>Vérifiez le lien, ou demandez-le à nouveau à l’éducateur qui a créé le plateau.</p>
+      <p>Le lien est incomplet, ou l’organisateur a supprimé ce plateau. Vérifiez le lien, ou demandez-le à nouveau à l’éducateur qui a créé le plateau.</p>
       <a class="button button-primary" href="#/">Retour à l’accueil</a>
     </section>`;
 }
@@ -235,6 +268,7 @@ function showChrome() {
       <div class="menu-items">
         <button type="button" data-action="changeName">Changer de prénom</button>
         ${isOwner(plateau) ? `<a href="#/p/${esc(route.id)}/setup">Mise en place</a>` : ""}
+        ${canDelete(plateau) ? `<button type="button" class="menu-danger" data-action="deletePlateau" data-id="${esc(plateau.id)}">Supprimer ce plateau</button>` : ""}
       </div>
     </details>`,
   );
@@ -257,15 +291,16 @@ const CHROME_ACTIONS = {
 const TOAST_DELAY = 6_000;
 let toastTimer;
 
-function showToast(key, message, { action = "closeToast", label = "Fermer", kind = "error" } = {}) {
+export function showToast(key, message, { action = "closeToast", label = "Fermer", kind = "error" } = {}) {
   let toast = [...toasts.children].find((item) => item.dataset.key === key);
   if (!toast) {
     toast = document.createElement("div");
     toast.className = "toast";
-    Object.assign(toast.dataset, { key, kind });
+    toast.dataset.key = key;
     toast.innerHTML = `<p></p><button type="button" data-action="${action}">${label}</button>`;
     toasts.append(toast);
   }
+  toast.dataset.kind = kind;
   toast.firstElementChild.textContent = message;
   if (toast === toasts.firstElementChild) startToastTimer();
 }
@@ -295,12 +330,14 @@ export function plateauById(id) {
 }
 
 // Un seul message par mi-temps, même si plusieurs touches ont été refusées.
-export function reportRefusal({ plateauId, fixtureId, half, reason, doneBy }) {
-  const plateau = plateauById(plateauId);
-  const teams = plateau ? buildTeams(plateau.config.clubs) : [];
-  const names = fixtureId.split("-").map((id) => teams.find((team) => team.id === id)?.name ?? "équipe retirée");
-  const message = refusalMessage({ match: names.join(" – "), half, reason, doneBy });
-  showToast(`${plateauId}/${fixtureId}/${half}`, message);
+// deletedPlateau : nom du plateau supprimé avec toutes ses saisies en attente (null s'il n'est plus connu).
+export function reportRefusal({ plateauId, deletedPlateau, fixtureId, clubs, keys, half, reason, doneBy }) {
+  if (deletedPlateau !== undefined) {
+    showToast(plateauId, deletedMessage(deletedPlateau));
+    return;
+  }
+  const match = entryMatch(plateauById(plateauId), { fixtureId, clubs, keys });
+  showToast(`${plateauId}/${match}/${half}`, refusalMessage({ match, half, reason, doneBy }));
 }
 
 // Une coupure sans déconnexion franche met du temps à se voir : une saisie qui attend
@@ -329,7 +366,7 @@ function watchConnection() {
 // Démarrage
 // ============================================================
 
-const ACTIONS = { ...SETUP_ACTIONS, ...SCORING_ACTIONS, ...SHARE_ACTIONS, ...RESULTS_ACTIONS, ...CHROME_ACTIONS };
+const ACTIONS = { ...SETUP_ACTIONS, ...SCORING_ACTIONS, ...SHARE_ACTIONS, ...RESULTS_ACTIONS, ...REMOVE_ACTIONS, ...CHROME_ACTIONS };
 
 screen.addEventListener("click", filterTap, true);
 tabs.addEventListener("click", filterTap, true);
@@ -450,7 +487,8 @@ async function start() {
     app.uid = (await initStore()).uid;
   } catch (error) {
     console.error(error);
-    if (canStore()) showStartError("Connexion impossible", "Vérifiez le réseau, puis rechargez la page.");
+    if (error instanceof SignInRefused) showStartError("Connexion refusée", error.message);
+    else if (canStore()) showStartError("Connexion impossible", "Vérifiez le réseau, puis rechargez la page.");
     else {
       showStartError(
         "Stockage bloqué",

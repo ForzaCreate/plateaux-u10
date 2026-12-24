@@ -2,17 +2,19 @@
 
 import { app, firstName, ignoreTaps, plateauById, reportRefusal } from "../app.js";
 import { buildTeams } from "../fixtures.js";
-import { SCORE_MAX, canEdit, explainRefusal, locateOp } from "../state.js";
+import { SCORE_MAX, canEdit, clubMarks, explainRefusal, locateOp } from "../state.js";
 import { bump, isLocalLeftover, markDone, userMessage } from "../store.js";
 import { HALF_NAMES, buildProgram, escapeHtml as esc, formatTime, lockNotice } from "../ui-helpers.js";
 import { matchesUrl, stateTag, teamBar, teamStyle, teamsOf } from "./common.js";
 
 // La mi-temps demandée par l'adresse, ou null si elle ne se joue plus. Après un changement
-// de mise en place, la rencontre peut avoir changé de sens : locateOp la retrouve.
+// de mise en place, la rencontre peut avoir changé de sens ou d'identifiant : locateOp la retrouve, et
+// route retient les repères des clubs pour ne pas passer, sous le doigt, à la rencontre d'un autre club.
 function openHalf() {
   const { route, plateau } = app;
-  const target = locateOp(plateau, { fixtureId: route.fixtureId, half: route.half });
+  const target = locateOp(plateau, { fixtureId: route.fixtureId, half: route.half, keys: route.keys });
   if (!target) return null;
+  Object.assign(route, { fixtureId: target.fixtureId, keys: target.keys });
   const fixture = plateau.config.fixtures.find((f) => f.id === target.fixtureId);
   return { fixture, halfKey: route.half, half: plateau.scores[fixture.id]?.[route.half] };
 }
@@ -91,11 +93,12 @@ async function saveHalf(save) {
   if (!open) return;
   const plateauId = app.plateau.id;
   const { fixture, halfKey } = open;
+  const marks = clubMarks(app.plateau);
   try {
     await save(plateauId, fixture.id, halfKey, firstName());
   } catch (error) {
     // L'écran a pu changer depuis la touche : on relit la mi-temps visée, pas celle affichée.
-    const target = { plateauId, fixtureId: fixture.id, half: halfKey };
+    const target = { plateauId, fixtureId: fixture.id, half: halfKey, ...marks };
     const refusal = explainRefusal(plateauById(plateauId), target, app.uid);
     reportRefusal({ ...target, reason: userMessage(error, "L’enregistrement n’a pas fonctionné, réessayez."), ...refusal });
   }

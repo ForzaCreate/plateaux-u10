@@ -92,6 +92,9 @@ test("mode local : deux onglets se suivent, le verrou et la mise en place sont p
   await until(() => b.evaluate(() => plateau.config.fixtures.length), 12);
   assert.equal((await boot(a, "p")).uid, uid);
   assert.equal(await score(a), "3-1V");
+  await create(a, "p2");
+  await a.evaluate(() => store.deletePlateau("p2"));
+  await until(() => b.evaluate(() => store.isDeleted("p2")), true);
   // Une autre personne
   await a.evaluate(() => localStorage.setItem("uid-local", "autre"));
   await boot(a, "p");
@@ -220,6 +223,8 @@ test("validée par un autre pendant la coupure : refus annoncé avec son motif",
   assert.deepEqual(refusals[0], {
     plateauId: id,
     fixtureId: N1_M1,
+    clubs: ["Noisy-le-Grand", "Neuilly", "Champs"],
+    keys: [null, null, null],
     half: "h1",
     reason: "Mi-temps validée par Paul : seuls Paul et le créateur du plateau peuvent la modifier.",
     doneBy: "Paul",
@@ -283,6 +288,193 @@ for (const [label, { change, scores, refusals }, offline] of [
   });
 }
 
+// --- Club 4 (Torcy) retiré pendant une coupure : Meaux (club 5) prend sa place ---
+
+const withFive = (fourth, fifth) => [
+  ...clubs,
+  { name: fourth, teams: 1, color: "#7e22ce", key: "k4" },
+  { name: fifth, teams: 1, color: "#111827", key: "k5" },
+];
+const fiveClubs = withFive("Torcy", "Meaux");
+// survivor : nom du club 5 une fois à la place du club 4.
+const withoutFourth = (five, survivor = five[4].name) => ({
+  ...config,
+  clubs: [...five.slice(0, 3), { ...five[4], name: survivor }],
+  previous: { clubs: five, origins: [0, 1, 2, 4] },
+});
+const withoutTorcy = withoutFourth(fiveClubs);
+const enter = (page, id, fixture, tries) =>
+  page.evaluate(
+    async ([id, fixture, tries]) => {
+      for (let count = 0; count < tries; count += 1) await store.bump(id, fixture, "h1", "a", 1, "Paul");
+      await store.markDone(id, fixture, "h1", true, "Paul");
+    },
+    [id, fixture, tries],
+  );
+
+for (const [index, [label, five, setup, reloaded]] of [
+  ["sans rechargement", fiveClubs, withoutTorcy, false],
+  ["avec rechargement", fiveClubs, withoutTorcy, true],
+  // Le survivant reprend le nom par défaut du club retiré.
+  ["clubs 4 et 5 sans nom", withFive("Club 4", "Club 5"), withoutFourth(withFive("Club 4", "Club 5"), "Club 4"), false],
+  ["club 5 seul sans nom", withFive("Torcy", "Club 5"), withoutFourth(withFive("Torcy", "Club 5"), "Club 4"), false],
+].entries()) {
+  test(`club 4 retiré pendant une coupure, ${label} : chaque saisie reste à son club`, async () => {
+    const id = `retrait${index}`;
+    const [camille, paul] = [await firebase.phone(`camille-${id}`), await firebase.phone(`paul-${id}`)].map(({ page }) => page);
+    await boot(camille, id);
+    await create(camille, id, { ...config, clubs: five });
+    await boot(paul, id);
+    await until(() => paul.evaluate(() => Boolean(window.plateau)), true);
+    await setNetwork(paul, false);
+    await enter(paul, id, "c3t1-c0t1", 3); // club 4, 3-0
+    await enter(paul, id, "c4t1-c0t1", 2); // club 5, 2-0
+    await saveConfig(camille, id, setup);
+    if (reloaded) await boot(paul, id);
+    else await setNetwork(paul, true);
+    await until(() => queueLength(paul), 0);
+    const { scores } = firebase.get(`plateaux/${id}`);
+    assert.deepEqual(Object.keys(scores), ["c3t1-c0t1"]);
+    assert.deepEqual([scores["c3t1-c0t1"].h1.a, scores["c3t1-c0t1"].h1.b, scores["c3t1-c0t1"].h1.done], [2, 0, true]);
+    // Les quatre saisies du club 4, et elles seules, sont annoncées comme refusées.
+    const refusals = await paul.evaluate(() => rejected);
+    assert.equal(refusals.length, 4);
+    for (const { fixtureId, clubs: names, reason } of refusals) {
+      assert.deepEqual([fixtureId, names[3], reason], ["c3t1-c0t1", five[3].name, "Cette mi-temps ne fait plus partie du plateau."]);
+    }
+  });
+}
+
+// --- Suppression ---
+
+const remove = (page, id) => page.evaluate((id) => store.deletePlateau(id), id);
+const forget = (page, id) => page.evaluate((id) => store.forgetPlateau(id), id);
+const isDeleted = (page, id) => page.evaluate((id) => store.isDeleted(id), id);
+const listed = (page) => page.evaluate(() => store.myPlateaux().map(({ id }) => id).join());
+
+test("supprimer : réservé au créateur ; disparaît du serveur et des téléphones qui suivent le plateau", async () => {
+  const id = "suppression";
+  const [camille, lea] = (await phones(id, "camille", "lea")).map(({ page }) => page);
+  await bump(lea, id);
+  await markDone(lea, id);
+  await assert.rejects(remove(lea, id), /Seul l’organisateur/);
+  assert.ok(firebase.get(`plateaux/${id}`));
+  await remove(camille, id);
+  assert.equal(firebase.get(`plateaux/${id}`), null);
+  await until(() => lea.evaluate(() => window.plateau), null);
+  for (const page of [camille, lea]) {
+    assert.equal(await isDeleted(page, id), true);
+    assert.equal(await listed(page), "");
+    assert.deepEqual(await page.evaluate(() => rejected), [], "aucune saisie en attente : rien à annoncer");
+  }
+  await remove(camille, id); // redemandé après une réponse perdue : sans effet
+  // Le lien rouvert plus tard, même sans réseau, dit encore que le plateau est supprimé.
+  await boot(lea, id);
+  await setNetwork(lea, false);
+  await lea.evaluate((id) => store.watchPlateau(id, (plateau) => (window.later = plateau)), id);
+  assert.equal(await lea.evaluate(() => window.later), null);
+  assert.equal(await isDeleted(lea, id), true);
+});
+
+test("supprimer un plateau aux données abîmées : refusé, jamais annoncé comme supprimé", async () => {
+  const id = "suppressionabimee";
+  const [camille] = (await phones(id, "camille")).map(({ page }) => page);
+  // Abîmé sur le serveur entre la lecture de la liste et la suppression.
+  await boot(camille, "-");
+  firebase.db.plateaux[id] = { ...firebase.get(`plateaux/${id}`), config: "zzz" }; // en contournant les règles
+  await assert.rejects(remove(camille, id), /données de ce plateau sont abîmées/);
+  await assert.rejects(remove(camille, id), /données de ce plateau sont abîmées/); // connu ici, cette fois
+  assert.equal(await isDeleted(camille, id), false);
+  assert.ok(firebase.get(`plateaux/${id}`));
+});
+
+test("supprimer sans réseau : refusé, rien ne bouge", async () => {
+  const id = "suppressionhorsligne";
+  const [camille] = (await phones(id, "camille")).map(({ page }) => page);
+  await setNetwork(camille, false);
+  await assert.rejects(remove(camille, id), /Pas de connexion/);
+  assert.equal(await listed(camille), id);
+  await setNetwork(camille, true);
+  await camille.waitForTimeout(300);
+  assert.ok(firebase.get(`plateaux/${id}`), "la suppression refusée ne part pas au retour du réseau");
+});
+
+for (const reloaded of [false, true]) {
+  test(`supprimé pendant une coupure, ${reloaded ? "avec" : "sans"} rechargement : les saisies en attente sont écartées et annoncées une fois`, async () => {
+    const [id, other] = [`supprimecoupure${reloaded}`, `autre${reloaded}`];
+    const [camille, paul] = (await phones(id, "camille", "paul")).map(({ page }) => page);
+    await create(paul, other);
+    await setNetwork(paul, false);
+    await bump(paul, id, 3);
+    await markDone(paul, id);
+    await bump(paul, other, 2);
+    await remove(camille, id);
+    if (reloaded) await boot(paul, other); // au redémarrage, un autre plateau est ouvert
+    else await setNetwork(paul, true);
+    await until(() => queueLength(paul), 0);
+    await until(() => firebase.get(`plateaux/${other}/scores/${N1_M1}/h1/a`), 2); // les autres saisies partent
+    assert.equal(firebase.get(`plateaux/${id}`), null);
+    const refusals = await paul.evaluate(() => rejected);
+    assert.equal(refusals.length, 1);
+    assert.equal(refusals[0].plateauId, id);
+    assert.match(refusals[0].deletedPlateau, /^Plateau du .* – Noisy-le-Grand, Neuilly, Champs$/);
+    assert.equal(await isDeleted(paul, id), true);
+    assert.equal(await listed(paul), other);
+  });
+}
+
+test("supprimé pendant l'envoi d'une saisie : annoncé une fois, jamais recréé", async () => {
+  const id = "supprimeenvoi";
+  const [, lea] = (await phones(id, "camille", "lea")).map(({ page }) => page);
+  firebase.beforeNextScore = () => firebase.write(`plateaux/${id}`, null);
+  await bump(lea, id, 3);
+  await until(() => queueLength(lea), 0);
+  await lea.waitForTimeout(300);
+  assert.equal(await lea.evaluate(() => rejected.length), 1);
+  assert.equal(firebase.get(`plateaux/${id}`), null);
+});
+
+test("supprimer avec ses propres saisies en attente : elles partent avec le plateau, sans message", async () => {
+  const id = "supprimefile";
+  const [camille] = (await phones(id, "camille")).map(({ page }) => page);
+  await camille.evaluate(() => (window.__breakTransactions = (path) => path.includes("/scores/")));
+  await bump(camille, id, 2);
+  assert.equal(await queueLength(camille), 2);
+  await remove(camille, id);
+  assert.equal(await queueLength(camille), 0);
+  assert.deepEqual(await camille.evaluate(() => rejected), []);
+});
+
+test("retirer de sa liste : sans effet sur le serveur, le lien le fait revenir ; pas tant qu'une saisie attend", async () => {
+  const id = "oubli";
+  const [, lea] = (await phones(id, "camille", "lea")).map(({ page }) => page);
+  await boot(lea, "-"); // le plateau n'est plus à l'écran
+  await setNetwork(lea, false);
+  await bump(lea, id);
+  await assert.rejects(forget(lea, id), /pas encore envoyées/);
+  await setNetwork(lea, true);
+  await until(() => queueLength(lea), 0);
+  await forget(lea, id);
+  assert.equal(await listed(lea), "");
+  assert.equal(await isDeleted(lea, id), false);
+  assert.equal(firebase.get(`plateaux/${id}/scores/${N1_M1}/h1/a`), 1);
+  await boot(lea, id);
+  await until(() => listed(lea), id);
+});
+
+test("clubs changés dans un autre onglet pendant la modification : refus, rien n'est écrasé", async () => {
+  const id = "conflit";
+  const { page } = await firebase.phone(`camille-${id}`);
+  await boot(page, id);
+  await create(page, id, { ...config, clubs: fiveClubs });
+  await saveConfig(page, id, withoutTorcy);
+  await saveConfig(page, id, withoutTorcy); // renvoyé après une réponse perdue : sans effet
+  const before = firebase.get(`plateaux/${id}`);
+  const stale = { ...config, clubs: fiveClubs.slice(0, 4), previous: { clubs: fiveClubs, origins: [0, 1, 2, 3] } };
+  await assert.rejects(saveConfig(page, id, stale), /Rechargez la page/);
+  assert.deepEqual(firebase.get(`plateaux/${id}`), before);
+});
+
 test("une saisie que le serveur ne peut pas enregistrer est écartée, les suivantes partent", async () => {
   const id = "bloquee";
   const [camille, lea] = (await phones(id, "camille", "lea")).map(({ page }) => page);
@@ -325,10 +517,22 @@ test("un écran en erreur n'arrête pas l'envoi", async () => {
   assert.equal(await queueLength(lea), 0);
 });
 
+test("connexion anonyme non activée dans Firebase : le message le dit", async () => {
+  for (const code of ["auth/admin-restricted-operation", "auth/operation-not-allowed", "auth/configuration-not-found"]) {
+    const phone = await firebase.phone("refusee");
+    phone.signInError = code;
+    await assert.rejects(boot(phone.page, "inconnu"), /activez la méthode « Anonyme »/, code);
+  }
+  const phone = await firebase.phone("reseau");
+  phone.signInError = "auth/network-request-failed";
+  await assert.rejects(boot(phone.page, "inconnu"), /vérifiez le réseau/);
+});
+
 test("plateau inconnu, et premier lancement sans réseau", async () => {
   const nina = await firebase.phone("nina");
   await boot(nina.page, "inconnu");
   await until(() => nina.page.evaluate(() => window.plateau), null);
+  assert.equal(await nina.page.evaluate(() => store.isDeleted("inconnu")), false);
   const olga = await firebase.phone("olga");
   olga.sdkDown = true;
   await assert.rejects(boot(olga.page, "inconnu"), /Connexion impossible/);

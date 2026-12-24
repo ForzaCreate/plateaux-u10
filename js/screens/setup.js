@@ -1,9 +1,9 @@
 // Écran : mise en place d'un plateau.
 
-import { app, isOwner, show } from "../app.js";
+import { app, ignoreTaps, isOwner, show } from "../app.js";
 import { NOISY_COLORS, PALETTE, buildTeams, generateFixtures } from "../fixtures.js";
-import { applyConfig, newPlateau, validateClubs } from "../state.js";
-import { createPlateau, randomId, saveConfig, userMessage } from "../store.js";
+import { MAX_CLUBS, MIN_CLUBS, applyConfig, hasClubConflict, newPlateau, teamRenumbering, validateClubs } from "../state.js";
+import { CLUBS_CHANGED, createPlateau, randomId, saveConfig, userMessage } from "../store.js";
 import {
   buildProgram,
   canMove,
@@ -14,20 +14,26 @@ import {
   lostHalves,
   moveFixture,
   rememberNames,
+  removeClubFrom,
+  rotationCount,
   sameFixtures,
   setFixtureChoice,
 } from "../ui-helpers.js";
-import { halfNote, renderProgram, teamBar, teamStyle, teamsOf } from "./common.js";
+import { confirmDialog, halfNote, renderProgram, teamBar, teamStyle, teamsOf } from "./common.js";
 
 const KNOWN_NAMES = "noms-clubs";
 const NAME_MAX = 30;
 const COLOR_NAMES = ["Rouge", "Orange", "Jaune", "Violet", "Rose", "Turquoise", "Bordeaux", "Marron", "Noir", "Gris"];
+// Couleurs des clubs ajoutés : la première encore libre, bien distincte de celles proposées au départ.
+const ADDED_COLORS = ["Violet", "Noir", "Orange", "Rouge"].map((name) => PALETTE[COLOR_NAMES.indexOf(name)]);
+const MANY_ROTATIONS = 8;
 const CHOICES = [["full", "Complet"], ["half", `Une <span class="nowrap">mi-temps</span>`], ["off", "Supprimée"]];
 
 const screen = document.querySelector("#screen");
-const dialog = document.querySelector("#dialog");
 
-// --- Brouillon : { clubs, terrains, sameClub, fixtures, adjusting, notice } ---
+// --- Brouillon : { clubs, terrains, sameClub, fixtures, adjusting, notice, origins, startClubs } ---
+// startClubs : clubs du plateau à l'ouverture de l'écran (absent pour un nouveau plateau) ; origins : pour
+// chaque club du brouillon, sa place dans startClubs, ou null s'il est ajouté (voir teamRenumbering).
 
 const LOST_ADJUSTMENTS = "Vos ajustements sur les rencontres retirées sont perdus. Vérifiez l’ordre des rencontres.";
 
@@ -41,21 +47,28 @@ export function newDraft() {
     terrains: 2,
     sameClub: false,
     adjusting: false,
+    origins: [null, null, null],
   };
   return { ...draft, fixtures: proposedFixtures(draft) };
 }
 
-export const draftFrom = ({ config }) => ({ ...structuredClone(config), adjusting: false });
+export const draftFrom = ({ config }) => ({
+  ...structuredClone(config),
+  adjusting: false,
+  origins: config.clubs.map((_, index) => index),
+  startClubs: config.clubs,
+});
 
 const draftTeams = (draft) => buildTeams(validateClubs(draft.clubs).clubs);
 const proposedFixtures = (draft) => generateFixtures(draftTeams(draft), { sameClub: draft.sameClub });
 const isAdjusted = (draft) => !sameFixtures(draft.fixtures, proposedFixtures(draft));
 
-const draftConfig = ({ clubs, terrains, sameClub, fixtures }) => ({
+const draftConfig = ({ clubs, terrains, sameClub, fixtures, origins, startClubs }) => ({
   clubs: validateClubs(clubs).clubs,
   terrains,
   sameClub,
   fixtures,
+  ...(startClubs && { previous: { clubs: startClubs, origins } }),
 });
 
 function setupError(draft) {
@@ -74,6 +87,7 @@ export function renderSetup(plateau) {
     <form class="page setup" id="setup" novalidate>
       <h1>${plateau ? "Modifier la mise en place" : "Nouveau plateau"}</h1>
       <div class="clubs">${draft.clubs.map(renderClub).join("")}</div>
+      ${draft.clubs.length < MAX_CLUBS ? `<button type="button" class="text-button" id="add-club" data-action="addClub">Ajouter un club</button>` : ""}
       <datalist id="noms-connus">${knownNames().map((name) => `<option value="${esc(name)}"></option>`).join("")}</datalist>
 
       <section class="block">
@@ -130,6 +144,7 @@ function renderClub(club, index) {
         data,
       })}
       ${index === 0 ? "" : renderPalette(club, index)}
+      ${index < MIN_CLUBS ? "" : `<button type="button" class="text-button" id="remove-club-${index}" data-action="removeClub" ${data}>Retirer ce club<span class="visually-hidden"> (${title})</span></button>`}
     </section>`;
 }
 
@@ -139,16 +154,27 @@ function renderPalette(club, index) {
     const isTaken = taken.includes(color);
     return `<button type="button" class="swatch" id="color-${index}-${rank}" style="${teamStyle(color)}"
       data-action="setColor" data-club="${index}" data-value="${color}" aria-pressed="${club.color === color}"
-      aria-label="${COLOR_NAMES[rank]}${isTaken ? ", déjà prise par l’autre club" : ""}" ${isTaken ? "disabled" : ""}></button>`;
+      aria-label="${COLOR_NAMES[rank]}${isTaken ? ", déjà prise par un autre club" : ""}" ${isTaken ? "disabled" : ""}></button>`;
   });
   return `<div class="palette" role="group" aria-label="Couleur du club ${index + 1}">${swatches.join("")}</div>`;
 }
 
 function renderPreview({ terrains, fixtures, clubs }) {
   const plan = { terrains, fixtures, teams: buildTeams(validateClubs(clubs).clubs) };
+  const program = buildProgram(plan);
   return `
     <h2>Ordre des rencontres</h2>
-    ${renderProgram(buildProgram(plan), plan, (fixture, pitch) => renderPreviewMatch(fixture, pitch, plan))}`;
+    ${clubs.length > MIN_CLUBS ? renderRotationCount(program) : ""}
+    ${renderProgram(program, plan, (fixture, pitch) => renderPreviewMatch(fixture, pitch, plan))}`;
+}
+
+// Avec plus de trois clubs, la journée peut devenir trop longue.
+function renderRotationCount(program) {
+  const isLong = program.some(({ rotations }) => rotations.length > MANY_ROTATIONS);
+  const advice = "C’est beaucoup : vous pouvez supprimer des rencontres dans « Ajuster les rencontres ».";
+  return `
+    <p class="rotation-count"><strong>${rotationCount(program)}</strong></p>
+    ${isLong && app.draft ? `<p class="hint">${advice}</p>` : ""}`;
 }
 
 function renderPreviewMatch(fixture, pitch, { terrains, teams }) {
@@ -228,12 +254,14 @@ function segmented({ id, label, action, value, options, data = "" }) {
 // --- Modifications du brouillon ---
 
 // teamsChanged : les rencontres possibles changent ; les ajustements à la main sont gardés.
-function updateDraft(changes, { teamsChanged = false } = {}) {
+// removed : place du club retiré, s'il y en a un.
+function updateDraft(changes, { teamsChanged = false, removed = null } = {}) {
   const { draft } = app;
   const before = teamsChanged && proposedFixtures(draft);
   Object.assign(draft, { notice: "" }, changes);
   if (teamsChanged) {
-    const { fixtures, lost } = carryAdjustments(draft.fixtures, before, proposedFixtures(draft));
+    const [chosen, proposed] = [draft.fixtures, before].map((list) => (removed === null ? list : removeClubFrom(list, removed)));
+    const { fixtures, lost } = carryAdjustments(chosen, proposed, proposedFixtures(draft));
     Object.assign(draft, { fixtures, notice: lost ? LOST_ADJUSTMENTS : "" });
   }
   redrawSetup();
@@ -241,6 +269,30 @@ function updateDraft(changes, { teamsChanged = false } = {}) {
 
 const updateClub = (index, changes, options) =>
   updateDraft({ clubs: app.draft.clubs.map((club, i) => (i === index ? { ...club, ...changes } : club)) }, options);
+
+const TAP_GUARD = 400; // une touche doublée ne doit pas retirer aussi le club suivant
+
+function addClub() {
+  const { clubs, origins } = app.draft;
+  const color = ADDED_COLORS.find((candidate) => clubs.every((club) => club.color !== candidate));
+  updateDraft({ clubs: [...clubs, { name: "", teams: 1, color, key: randomId() }], origins: [...origins, null] }, { teamsChanged: true });
+  ignoreTaps(TAP_GUARD, "screen");
+  const section = document.getElementById(`club-${clubs.length}`);
+  section.scrollIntoView({ block: "center" });
+  section.querySelector("input").focus({ preventScroll: true });
+}
+
+function removeClub(removed) {
+  const { clubs, origins } = app.draft;
+  const isKept = (_, index) => index !== removed;
+  // Un club resté sans nom prend celui de sa nouvelle place.
+  const renamed = clubs.map((club, index) => (index > removed && club.name === `Club ${index + 1}` ? { ...club, name: "" } : club));
+  updateDraft({ clubs: renamed.filter(isKept), origins: origins.filter(isKept) }, { teamsChanged: true, removed });
+  ignoreTaps(TAP_GUARD, "screen");
+  const add = document.getElementById("add-club");
+  add.scrollIntoView({ block: "center" });
+  add.focus({ preventScroll: true });
+}
 
 // Redessine en gardant le focus et le contrôle touché au même endroit de l'écran.
 function redrawSetup() {
@@ -272,6 +324,8 @@ export const SETUP_ACTIONS = {
       updateClub(Number(club), { teams: Number(value) }, { teamsChanged: true });
     }
   },
+  addClub,
+  removeClub: ({ club }) => removeClub(Number(club)),
   setColor: ({ club, value }) => updateClub(Number(club), { color: value }),
   setTerrains: ({ value }) => updateDraft({ terrains: Number(value) }),
   toggleSameClub: () => updateDraft({ sameClub: !app.draft.sameClub }, { teamsChanged: true }),
@@ -299,6 +353,10 @@ export async function submitSetup(form) {
     return;
   }
   const config = draftConfig(draft);
+  if (plateau && hasClubConflict(plateau, config)) {
+    form.querySelector("#setup-error").textContent = CLUBS_CHANGED;
+    return;
+  }
   if (plateau && Object.keys(plateau.scores).length > 0 && !(await confirmChange(plateau, config))) return;
 
   const button = form.querySelector("[type=submit]");
@@ -323,7 +381,8 @@ export async function submitSetup(form) {
 function confirmChange(plateau, config) {
   const teams = buildTeams(plateau.config.clubs);
   const teamName = (id) => esc(teams.find((team) => team.id === id)?.name ?? id);
-  const lost = lostHalves(plateau, applyConfig(plateau, config)).map(({ fixtureId, half, a, b }) => {
+  const renumber = teamRenumbering(plateau, config);
+  const lost = lostHalves(plateau, applyConfig(plateau, config), renumber).map(({ fixtureId, half, a, b }) => {
     const [home, away] = fixtureId.split("-").map(teamName);
     return `<li>${home} – ${away} <span>${half === "h1" ? "1re" : "2e"} mi-temps, score ${esc(a)} – ${esc(b)}</span></li>`;
   });
@@ -334,21 +393,6 @@ function confirmChange(plateau, config) {
         ? `<p>Avec vos changements, ces scores seront effacés :</p><ul class="lost-scores">${lost.join("")}</ul>`
         : `<p>Les scores déjà saisis sont conservés. Ceux d’une rencontre « Supprimée » reviennent si vous la rétablissez.</p>`,
     confirm: lost.length > 0 ? "Modifier et effacer ces scores" : "Modifier la mise en place",
-  });
-}
-
-// Affiche une confirmation ; résolue à true si l'utilisateur confirme.
-function confirmDialog({ title, body, confirm }) {
-  dialog.innerHTML = `
-    <form method="dialog">
-      <h2 id="dialog-title">${title}</h2>
-      ${body}
-      <button class="button button-primary" value="confirm">${confirm}</button>
-      <button class="button button-quiet" value="cancel" autofocus>Annuler</button>
-    </form>`;
-  dialog.returnValue = "";
-  dialog.showModal();
-  return new Promise((resolve) => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+    danger: lost.length > 0,
   });
 }

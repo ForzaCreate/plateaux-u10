@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NOISY_COLORS, PALETTE, buildSeries, buildTeams, generateFixtures, lighten } from "../js/fixtures.js";
 import { computeStandings, countsForFirsts } from "../js/standings.js";
-import { applyConfig, newPlateau } from "../js/state.js";
+import { applyConfig, clubMarks, newPlateau, teamRenumbering } from "../js/state.js";
 import {
   buildProgram,
   canMove,
@@ -11,7 +11,9 @@ import {
   contrastColor,
   contrastRatio,
   currentRotation,
+  deletedMessage,
   duplicateIndex,
+  entryMatch,
   escapeHtml,
   fileName,
   formatAverage,
@@ -28,6 +30,8 @@ import {
   recapText,
   refusalMessage,
   rememberNames,
+  removeClubFrom,
+  rotationCount,
   sameFixtures,
   setFixtureChoice,
   standingRanks,
@@ -66,7 +70,7 @@ test("les deux rencontres d'une mi-temps se déplacent ensemble", () => {
   const half2 = fixtures.find((f) => f.mode === "half2").id;
   for (const id of [half1, half2]) {
     let moved = fixtures;
-    for (let step = 0; step < 2; step += 1) moved = moveFixture(moved, id, -1);
+    for (let step = 0; step < 5; step += 1) moved = moveFixture(moved, id, -1);
     const { serie1, serie2 } = buildSeries(moved);
     assert.equal(serie1.indexOf(half1), 1);
     assert.deepEqual(serie2, serie1.map((other) => (other === half1 ? half2 : other)));
@@ -85,6 +89,16 @@ test("moveFixture et canMove s'arrêtent aux extrémités", () => {
   assert.equal(canMove(fixtures, last, 1), false);
   assert.equal(canMove(fixtures, first, 1), true);
   assert.deepEqual(ids(moveFixture(fixtures, first, -1)), ids(fixtures));
+});
+
+test("la paire d'une mi-temps ferme les deux séries et ne descend pas plus bas", () => {
+  for (const { id } of fixtures.filter((f) => f.mode !== "full")) {
+    assert.equal(canMove(fixtures, id, 1), false);
+    assert.equal(canMove(fixtures, id, -1), true);
+    assert.deepEqual(moveFixture(moveFixture(fixtures, id, -1), id, 1), fixtures);
+  }
+  const { serie1, serie2 } = buildSeries(moveFixture(fixtures, fixtures[0].id, 1));
+  assert.deepEqual([serie1.at(-1), serie2.at(-1)], ["c2t1-c0t2", "c2t1-c1t2"]);
 });
 
 test("setFixtureChoice : une mi-temps à la main se joue en première série", () => {
@@ -129,7 +143,8 @@ test("carryAdjustments : l'ordre choisi survit, les nouvelles rencontres suivent
   const adjusted = moveFixture(fixtures, "c0t1-c1t2", -1);
   const after = propose([2, 2, 1], true);
   const { fixtures: kept, lost } = carryAdjustments(adjusted, fixtures, after);
-  assert.deepEqual(modes(kept).slice(0, 7), modes(adjusted).slice(0, 7));
+  const added = ["c0t1-c0t2:full", "c1t1-c1t2:full"];
+  assert.deepEqual(modes(kept).filter((text) => !added.includes(text)), modes(adjusted));
   assert.deepEqual([...ids(kept)].sort(), [...ids(after)].sort());
   assert.ok(ids(kept).indexOf("c0t1-c0t2") > ids(kept).indexOf("c0t1-c1t2"));
   assert.equal(lost, false);
@@ -144,6 +159,22 @@ test("carryAdjustments : les deux demies proposées restent côte à côte", () 
   assert.deepEqual([...modes(kept)].sort(), [...modes(fixtures)].sort());
 });
 
+test("carryAdjustments : malgré un ordre choisi, une mi-temps qui vient d'être proposée se place en dernier", () => {
+  for (const sizes of [[2, 2, 2], [2, 1, 1], [1, 2, 1]]) {
+    const before = propose(sizes);
+    const [first, ...others] = before;
+    const { fixtures: kept } = carryAdjustments([...others, first], before, fixtures); // la première mise à la fin
+    assert.deepEqual(modes(kept).slice(-2), ["c2t1-c0t2:half1", "c2t1-c1t2:half2"], String(sizes));
+  }
+});
+
+test("carryAdjustments : une mi-temps remontée à la main garde sa place", () => {
+  let adjusted = fixtures;
+  for (let step = 0; step < 6; step += 1) adjusted = moveFixture(adjusted, "c2t1-c0t2", -1);
+  const { fixtures: kept } = carryAdjustments(adjusted, fixtures, propose([2, 2, 1], true));
+  assert.deepEqual(modes(kept).slice(0, 2), ["c2t1-c0t2:half1", "c2t1-c1t2:half2"]);
+});
+
 test("carryAdjustments signale les ajustements perdus avec leurs rencontres", () => {
   const after = propose([1, 2, 1]);
   const removed = setFixtureChoice(fixtures, "c0t2-c1t2", "off");
@@ -152,6 +183,50 @@ test("carryAdjustments signale les ajustements perdus avec leurs rencontres", ()
   const kept = setFixtureChoice(fixtures, "c0t1-c1t1", "off");
   assert.equal(carryAdjustments(kept, fixtures, after).lost, false);
   assert.equal(carryAdjustments(moveFixture(fixtures, "c0t2-c1t2", -1), fixtures, after).lost, true);
+});
+
+const bigClubs = [...clubs, { name: "Torcy", teams: 1, color: "#7e22ce", key: "ktorcy" }, { name: "Meaux", teams: 1, color: "#111827", key: "kmeaux" }];
+const proposeFor = (list) => generateFixtures(buildTeams(list), { sameClub: false });
+
+test("carryAdjustments : un club ajouté, les ajustements des autres rencontres restent", () => {
+  const adjusted = setFixtureChoice(fixtures, "c0t1-c1t1", "off");
+  const after = proposeFor(bigClubs.slice(0, 4));
+  const { fixtures: kept, lost } = carryAdjustments(adjusted, fixtures, after);
+  assert.equal(kept.find((f) => f.id === "c0t1-c1t1").mode, "off");
+  assert.equal(kept.filter((f) => f.mode === "full").length, after.length - 1);
+  assert.equal(lost, false);
+});
+
+test("removeClubFrom : club 4 retiré, les ajustements du club 5 le suivent", () => {
+  const before = proposeFor(bigClubs);
+  const after = proposeFor(bigClubs.filter((_, index) => index !== 3));
+  const carry = (adjusted) => carryAdjustments(removeClubFrom(adjusted, 3), removeClubFrom(before, 3), after);
+  const ofMeaux = before.find(({ a, b }) => a === "c4t1" && b === "c0t1").id;
+  const moved = carry(setFixtureChoice(before, ofMeaux, "off"));
+  assert.deepEqual(moved.fixtures.filter((f) => f.mode === "off").map((f) => f.id), ["c3t1-c0t1"]);
+  assert.equal(moved.lost, false);
+  const ofTorcy = before.find(({ a, b }) => a === "c3t1" && b === "c0t1").id;
+  const dropped = carry(setFixtureChoice(before, ofTorcy, "off"));
+  assert.ok(dropped.fixtures.every((f) => f.mode === "full"));
+  assert.equal(dropped.lost, true);
+});
+
+test("lostHalves : club 4 retiré, ses scores sont perdus, pas ceux du club 5 qui prend sa place", () => {
+  const half = { a: 2, b: 1, done: true };
+  const plateau = {
+    ...newPlateau({ ...base, clubs: bigClubs }, "o", "p", 1),
+    scores: { "c3t1-c0t1": { h1: half }, "c4t1-c0t1": { h1: half } },
+  };
+  const previous = { clubs: bigClubs, origins: [0, 1, 2, 4] };
+  const after = applyConfig(plateau, { ...base, clubs: bigClubs.filter((_, index) => index !== 3), previous });
+  assert.deepEqual(lostHalves(plateau, after, teamRenumbering(plateau, { clubs: after.config.clubs, previous })), [{ fixtureId: "c3t1-c0t1", half: "h1", a: 2, b: 1 }]);
+});
+
+test("rotationCount : par série, ou série par série si elles diffèrent", () => {
+  const program = (first, second) => [first, second].map((count) => ({ rotations: Array(count).fill(["x"]) }));
+  assert.equal(rotationCount(program(7, 7)), "7 rotations par série");
+  assert.equal(rotationCount(program(1, 1)), "1 rotation par série");
+  assert.equal(rotationCount(program(7, 1)), "7 rotations en première série, 1 en deuxième");
 });
 
 test("lostHalves : seules les rencontres dont une équipe disparaît perdent leurs scores", () => {
@@ -275,6 +350,17 @@ test("lockNotice : qui peut corriger une mi-temps validée", () => {
   assert.equal(lockNotice(half, "u-paul"), "Validée par Paul. Seul Paul, l’organisateur, peut la corriger.");
 });
 
+test("entryMatch : la rencontre d'une saisie refusée, telle que la personne l'a vue", () => {
+  const plateau = newPlateau({ ...base, clubs: bigClubs.filter((_, index) => index !== 3) }, "o", "p", 1); // sans Torcy
+  const marks = clubMarks({ config: { clubs: bigClubs } });
+  const match = (fixtureId, seen = marks) => entryMatch(plateau, { fixtureId, ...seen });
+  assert.equal(match("c3t1-c0t1"), "Torcy (club retiré) – Noisy-le-Grand 1");
+  assert.equal(match("c4t1-c0t1"), "Meaux – Noisy-le-Grand 1");
+  assert.equal(match("c2t2-c0t1"), "Champs 2 (équipe retirée) – Noisy-le-Grand 1");
+  assert.equal(match("c4t1-c0t1", {}), "équipe retirée – Noisy-le-Grand 1"); // saisie sans noms
+  assert.equal(entryMatch(null, { fixtureId: "c3t1-c0t1", ...marks }), "Torcy – Noisy-le-Grand");
+});
+
 test("refusalMessage : rencontre, mi-temps et motif", () => {
   assert.equal(
     refusalMessage({ match: "Champs – Noisy 1", half: "h1", doneBy: "Paul", reason: "…" }),
@@ -364,12 +450,22 @@ test("plateauName : date de création et noms des clubs", () => {
   assert.equal(plateauName(savedPlateau([2, 2, 1])), "Plateau du 24/12/2026 – Noisy-le-Grand, Neuilly, Champs");
 });
 
+test("plateauName : tous les clubs, jusqu'à cinq", () => {
+  const plateau = savedPlateau([2, 1, 2, 1, 1], ["Neuilly", "Champs", "Torcy", "Meaux"]);
+  assert.equal(plateauName(plateau), "Plateau du 24/12/2026 – Noisy-le-Grand, Neuilly, Champs, Torcy, Meaux");
+});
+
 test("fileName : aucun caractère interdit dans un nom de fichier", () => {
   assert.equal(fileName(savedPlateau([2, 2, 1])), "Plateau du 24-12-2026 – Noisy-le-Grand, Neuilly, Champs");
   assert.equal(
     fileName(savedPlateau([1, 1, 1], ['AS <Bry>/Villiers : "U10"?', "C\\S*|Meaux\t"])),
     "Plateau du 24-12-2026 – Noisy-le-Grand, AS Bry-Villiers U10, C-SMeaux",
   );
+});
+
+test("deletedMessage : nomme le plateau supprimé, s'il est encore connu", () => {
+  assert.match(deletedMessage("Plateau du 24/12/2026 – Noisy-le-Grand"), /^Plateau du 24\/12\/2026 – Noisy-le-Grand a été supprimé par l’organisateur : /);
+  assert.match(deletedMessage(null), /^Un plateau a été supprimé par l’organisateur : /);
 });
 
 test("recapText : plateau en cours, deux classements", () => {
@@ -400,20 +496,20 @@ Neuilly 2 : pas encore de match
 
 Résultats
 Noisy-le-Grand 1 – Neuilly 1 : 2-1, 1-1 → 3-2
-Champs – Noisy-le-Grand 2 : 0-0 (1re mi-temps seulement)
-Champs – Noisy-le-Grand 1 : 1-0 en cours, –
 Noisy-le-Grand 2 – Neuilly 2 : 1-2, –
+Champs – Noisy-le-Grand 1 : 1-0 en cours, –
+Noisy-le-Grand 2 – Neuilly 1 : à jouer
 Champs – Neuilly 1 : à jouer
 Noisy-le-Grand 1 – Neuilly 2 : à jouer
-Noisy-le-Grand 2 – Neuilly 1 : à jouer
+Champs – Noisy-le-Grand 2 : 0-0 (1re mi-temps seulement)
 Champs – Neuilly 2 : à jouer (2e mi-temps seulement)
 
 Ne comptent pas dans « Équipes 1 » :
-Champs – Noisy-le-Grand 2 (1re mi-temps seulement)
-Champs – Neuilly 2 (2e mi-temps seulement)
 Noisy-le-Grand 2 – Neuilly 2
 Noisy-le-Grand 2 – Neuilly 1
-Noisy-le-Grand 1 – Neuilly 2`,
+Noisy-le-Grand 1 – Neuilly 2
+Champs – Noisy-le-Grand 2 (1re mi-temps seulement)
+Champs – Neuilly 2 (2e mi-temps seulement)`,
   );
 });
 

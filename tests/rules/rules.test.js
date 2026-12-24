@@ -50,6 +50,16 @@ test("mise en place : réservée au créateur", () => {
   }
 });
 
+test("supprimer un plateau : réservé au créateur, scores validés par d'autres compris", () => {
+  const scored = setAt(db, HALF, validated(1, 0, "paul"));
+  allowed(scored, PLATEAU, null, "camille");
+  for (const uid of ["paul", null]) refused(scored, PLATEAU, null, uid);
+  refused(scored, "plateaux", null, "camille"); // jamais tous les plateaux d'un coup
+  const deleted = setAt(scored, PLATEAU, null);
+  assert.equal(getAt(deleted, PLATEAU), null);
+  refused(deleted, HALF, open(1, 0), "paul"); // une saisie en retard ne le recrée pas
+});
+
 test("score : tout éducateur connecté, avec des essais entiers et positifs", () => {
   allowed(db, HALF, open(1, 0), "paul");
   refused(db, HALF, open(1, 0), null);
@@ -96,6 +106,79 @@ test("score : seulement une mi-temps d'une rencontre du plateau", () => {
   allowed(setAt({}, PLATEAU, biggest), `${PLATEAU}/scores/${biggest.config.fixtures[14].id}/h2`, open(1, 0), "paul");
 });
 
+// --- 4 et 5 clubs ---
+
+const extra = [{ name: "Torcy", teams: 1, color: "#7e22ce", key: "k3f9abcd" }, { name: "Meaux", teams: 2, color: "#111827", key: "m7n8pqrs" }];
+const five = [...clubs, ...extra];
+const big = (list, sameClub = true) =>
+  newPlateau({ clubs: list.map((club) => ({ ...club, teams: 2 })), terrains: 2, sameClub }, "camille", "p", 1);
+
+test("4 et 5 clubs : création, puis chaque mi-temps de chaque rencontre", () => {
+  for (const [list, count] of [[five.slice(0, 4), 28], [five, 45]]) {
+    const next = big(list);
+    assert.equal(next.config.fixtures.length, count);
+    allowed({}, PLATEAU, next, "camille");
+    refused({}, PLATEAU, next, "paul");
+    const created = setAt({}, PLATEAU, next);
+    for (const { id } of next.config.fixtures) {
+      for (const half of ["h1", "h2"]) {
+        const path = `${PLATEAU}/scores/${id}/${half}`;
+        allowed(created, path, open(1, 0), "paul");
+        const scored = setAt(created, path, open(1, 0));
+        allowed(scored, path, validated(1, 0, "paul"), "paul");
+        const locked = setAt(created, path, validated(1, 0, "paul"));
+        refused(locked, path, validated(2, 0, "lea"), "lea");
+        allowed(locked, path, validated(2, 0, "camille"), "camille"); // correction par l'organisateur
+      }
+    }
+    refused(created, `${PLATEAU}/scores/c1t1-c0t1/h1`, open(1, 0), "paul"); // sens inconnu
+  }
+});
+
+test("4 et 5 clubs : mise en place changée avec tous ses scores, club ajouté ou retiré", () => {
+  const full = big(five);
+  const scores = Object.fromEntries(full.config.fixtures.map(({ id }) => [id, { h1: validated(1, 0, "paul"), h2: open(2, 1) }]));
+  const scored = { ...full, scores };
+  const clubsOf = (indexes) => indexes.map((index) => full.config.clubs[index]);
+  const reduced = applyConfig(scored, {
+    ...full.config,
+    clubs: clubsOf([0, 1, 2, 4]),
+    fixtures: undefined,
+    previous: { clubs: full.config.clubs, origins: [0, 1, 2, 4] },
+  });
+  assert.equal(Object.keys(reduced.scores).length, 28);
+  allowed(setAt({}, PLATEAU, scored), PLATEAU, reduced, "camille");
+  const modes = ["full", "half1", "half2", "off"];
+  const fixtures = full.config.fixtures.map((fixture, i) => ({ ...fixture, mode: modes[i % 4] })).reverse();
+  allowed(setAt({}, PLATEAU, scored), PLATEAU, applyConfig(scored, { ...full.config, fixtures }), "camille");
+  allowed(setAt({}, PLATEAU, scored), `${PLATEAU}/config`, { ...full.config, fixtures }, "camille");
+  allowed(db, PLATEAU, applyConfig(plateau, { ...config, clubs: five }), "camille");
+});
+
+test("repère d'un club : facultatif, court, lettres et chiffres", () => {
+  const withKey = (key) => ({ ...plateau, config: { ...config, fixtures: plateau.config.fixtures, clubs: [clubs[0], clubs[1], clubs[2], { ...extra[0], key }] } });
+  for (const key of [null, "a", "k3f9abcd", "x".repeat(20)]) allowed({}, PLATEAU, withKey(key), "camille");
+  for (const key of ["", 3, true, "x".repeat(21), "<b>", "a b", { a: 1 }]) refused({}, PLATEAU, withKey(key), "camille");
+});
+
+test("4 et 5 clubs : pas de sixième club, pas de trou, pas plus de 45 rencontres", () => {
+  const full = big(five);
+  const wrong = (changes) => ({ ...full, config: { ...full.config, ...changes } });
+  const [first] = full.config.fixtures;
+  for (const plateau of [
+    wrong({ clubs: [...full.config.clubs, { ...extra[0], name: "Lagny" }] }),
+    wrong({ clubs: { 0: clubs[0], 1: clubs[1], 2: clubs[2], 4: extra[1] } }),
+    wrong({ clubs: full.config.clubs.slice(0, 2) }),
+    wrong({ fixtures: [...full.config.fixtures, first] }),
+    ...["5", "9"].map((n) => wrong({ fixtures: [{ ...first, id: `c${n}t1-c0t1` }] })),
+    wrong({ fixtures: [{ ...first, a: "c5t1" }] }),
+    wrong({ fixtures: [{ ...first, b: "c5t1" }] }),
+    ...["45", "50", "00", "100"].map((position) => wrong({ fixtures: { 0: first, [position]: first } })),
+  ]) {
+    refused({}, PLATEAU, plateau, "camille");
+  }
+});
+
 const withConfig = (changes) => ({ ...plateau, config: { ...plateau.config, ...changes } });
 const withClub = (index, changes) =>
   withConfig({ clubs: plateau.config.clubs.map((club, i) => (i === index ? { ...club, ...changes } : club)) });
@@ -128,7 +211,7 @@ test("mise en place : rien d'autre, même de la part du créateur", () => {
     withConfig({ autre: html }),
     withConfig({ clubs: "zzz" }),
     withConfig({ clubs: clubs.slice(0, 2) }),
-    withConfig({ clubs: [...clubs, clubs[1]] }),
+    withConfig({ clubs: [...clubs, clubs[1], clubs[1], clubs[1]] }),
     withConfig({ clubs: { ...clubs, x: clubs[1] } }),
     withConfig({ clubs: [clubs[0], clubs[1], "zzz"] }),
     ...[html, 3, "2", null].map((terrains) => withConfig({ terrains })),
@@ -139,11 +222,11 @@ test("mise en place : rien d'autre, même de la part du créateur", () => {
     withClub(1, { autre: 1 }),
     ...["zzz", null, []].map((fixtures) => withConfig({ fixtures })),
     withConfig({ fixtures: ["zzz"] }),
-    withConfig({ fixtures: Array(16).fill(plateau.config.fixtures[0]) }),
+    withConfig({ fixtures: Array(46).fill(plateau.config.fixtures[0]) }),
     withConfig({ fixtures: { 0: plateau.config.fixtures[0], x: plateau.config.fixtures[1] } }),
-    ...[`c0t1-c1t1${html}`, `${html}c0t1-c1t1`, "c3t1-c0t1", "c0t3-c1t1", null].map((id) => withFixture({ id })),
-    ...["c3t1", html, "c0t1 ", null].map((a) => withFixture({ a })),
-    ...["c3t1", html, null].map((b) => withFixture({ b })),
+    ...[`c0t1-c1t1${html}`, `${html}c0t1-c1t1`, "c5t1-c0t1", "c0t3-c1t1", null].map((id) => withFixture({ id })),
+    ...["c5t1", html, "c0t1 ", null].map((a) => withFixture({ a })),
+    ...["c5t1", html, null].map((b) => withFixture({ b })),
     ...["half", "half3", html, null].map((mode) => withFixture({ mode })),
     withFixture({ autre: 1 }),
   ]) {

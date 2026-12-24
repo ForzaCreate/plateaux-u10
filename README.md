@@ -1,14 +1,16 @@
 # Plateaux U10 – RC Noisy-le-Grand
 
-Appli web pour téléphone : préparer un plateau de rugby U10 à 3 clubs, saisir les scores à plusieurs en direct, obtenir les classements.
+Appli web pour téléphone : préparer un plateau de rugby U10 à 3 clubs (jusqu’à 5 au besoin), saisir les scores à plusieurs en direct, obtenir les classements.
 
 ## Le jour du plateau
 
-1. **Avant les matchs**, l’organisateur touche « Nouveau plateau » : noms des deux autres clubs, 1 ou 2 équipes par club, couleurs, 1 ou 2 terrains. L’appli propose les rencontres. « Ajuster les rencontres » permet de changer l’ordre, de réduire une rencontre à une mi-temps ou de la supprimer.
+1. **Avant les matchs**, l’organisateur touche « Nouveau plateau » : noms des deux autres clubs, 1 ou 2 équipes par club, couleurs, 1 ou 2 terrains. L’appli propose les rencontres. Si un seul club n’a qu’une équipe face à deux clubs à deux équipes, sa rencontre d’une seule mi-temps est la dernière de chaque série. « Ajuster les rencontres » permet de changer l’ordre, de réduire une rencontre à une mi-temps ou de la supprimer.
+   S’il vient plus de trois clubs, « Ajouter un club », sous le club 3, permet d’aller jusqu’à cinq, Noisy-le-Grand compris. Toutes les rencontres proposées sont alors des matchs complets ; l’appli indique le nombre de rotations par série, pour voir s’il faut en supprimer.
 2. **Partager** : l’onglet « Partage » donne un lien à envoyer et un QR code à faire scanner. Chaque éducateur indique son prénom à la première ouverture.
 3. **Pendant les matchs**, on touche une rencontre, puis + ou − à chaque essai. À la fin de la mi-temps, on touche « Valider la mi-temps ». Seuls celui qui a validé et l’organisateur peuvent ensuite corriger.
 4. **À la fin**, « Classement » donne les deux tableaux (équipes 1, et général à la moyenne) et « Résultats » la liste à recopier sur les feuilles de match.
 5. **Enregistrer**, en cours de plateau comme à la fin : dans « Résultats », « Enregistrer en PDF » ouvre l’écran d’impression du téléphone, d’où l’on garde une feuille au nom du plateau, avec les classements et tous les scores. « Copier le récapitulatif » donne le même contenu en texte, à coller dans une messagerie.
+6. **Supprimer** un plateau d’essai ou créé par erreur : « Supprimer ce plateau », dans « Mes plateaux » à l’accueil ou dans le menu du plateau (en haut, sous votre prénom). Réservé à l’organisateur ; après confirmation, les scores sont effacés pour tout le monde. Les autres éducateurs ont « Retirer de ma liste », qui ne change rien pour personne d’autre.
 
 Une mi-temps ne compte qu’une fois validée, même à 0–0.
 
@@ -16,7 +18,7 @@ Une mi-temps ne compte qu’une fois validée, même à 0–0.
 
 L’appli fonctionne telle quelle sur **un seul téléphone**, sans aucun réglage : il suffit de la publier (étape 2 ci-dessous). Les plateaux restent sur ce téléphone. L’onglet « Partage » le rappelle : pour saisir à plusieurs, il faut Firebase.
 
-Quand vous activez Firebase, les plateaux déjà créés restent sur ce téléphone, en lecture seule : leurs scores et leurs classements se consultent toujours, mais ils ne se partagent pas.
+Quand vous activez Firebase, les plateaux déjà créés restent sur ce téléphone, en lecture seule : leurs scores et leurs classements se consultent toujours, mais ils ne se partagent pas. « Supprimer ce plateau » les efface de ce téléphone.
 
 ## 1. Créer le projet Firebase (saisie à plusieurs)
 
@@ -54,9 +56,10 @@ Les valeurs de `firebase-config.js` ne sont pas des secrets : tout visiteur du s
 ### Modifier l’appli plus tard
 
 - `js/firebase-config.js` et `assets/logo.png` : remplacez le fichier, c’est tout.
-- **Tout autre fichier** : changez aussi la valeur de `VERSION` au début de `sw.js`, sinon les téléphones déjà équipés gardent l’ancienne version. Avec Node.js, `npm run version` le fait ; à la main, n’importe quelle nouvelle valeur convient.
+- **Tout autre fichier du site** (`index.html`, `css/`, `js/`…) : changez aussi la valeur de `VERSION` au début de `sw.js`, sinon les téléphones déjà équipés gardent l’ancienne version. Avec Node.js, `npm run version` le fait ; à la main, n’importe quelle nouvelle valeur convient. À la visite suivante, le téléphone télécharge la nouvelle version et affiche « Nouvelle version disponible, rechargez ». Rien à vider à la main.
+- `database.rules.json` : ce fichier ne sert pas au site, `VERSION` ne change pas. Quand il change, effacez les règles publiées dans Firebase, collez le nouveau contenu et publiez (étape 5 de la première partie).
 
-À la visite suivante, le téléphone télécharge la nouvelle version et affiche « Nouvelle version disponible, rechargez ». Rien à vider à la main.
+**Passage à 5 clubs : les règles sont à recoller une fois.** Si vous avez publié des règles avant cette version, recollez `database.rules.json` dans Firebase. Sans cela, l’appli marche toujours à 3 clubs, mais Firebase refuse un plateau de 4 ou 5 clubs.
 
 ## 3. Ajouter le logo
 
@@ -64,10 +67,13 @@ Déposez le logo du club sous le nom exact `assets/logo.png` : PNG à fond trans
 
 ## À savoir
 
-- **Les droits de l’organisateur sont liés au navigateur qui a créé le plateau.** Effacer les données du navigateur, changer de téléphone ou de navigateur les fait perdre : les scores restent, mais plus personne ne peut modifier la mise en place ni corriger les mi-temps validées par d’autres.
+- **Les droits de l’organisateur sont liés au navigateur qui a créé le plateau.** Effacer les données du navigateur, changer de téléphone ou de navigateur les fait perdre : les scores restent, mais plus personne ne peut modifier la mise en place ni corriger les mi-temps validées par d’autres, ni supprimer le plateau depuis l’appli.
 - **Sur iPhone**, l’icône ajoutée à l’écran d’accueil et Safari ne partagent pas leurs données. Choisissez l’un des deux et gardez-le : installez l’icône *avant* de créer le plateau, puis passez toujours par elle. Safari peut aussi effacer les données d’un site resté plusieurs jours sans visite ; l’icône évite ce problème.
 - **Pas de navigation privée pour créer le plateau.** À la fermeture de la fenêtre privée, le navigateur oublie tout : les droits de l’organisateur et, sans Firebase, le plateau lui-même.
 - **Toute personne qui a le lien peut saisir des scores.** Envoyez-le aux éducateurs, pas dans un groupe public.
+- **Une suppression est définitive** : ni l’organisateur ni l’appli ne peuvent récupérer les scores. Au besoin, enregistrez d’abord le PDF. Avec Firebase, elle demande du réseau.
+- **Après une suppression**, un téléphone qui avait ouvert le plateau affiche « Ce plateau a été supprimé par l’organisateur » dès qu’il l’ouvre avec du réseau ; d’ici là, le plateau reste dans sa liste. Les saisies qu’il n’avait pas encore envoyées sont perdues, et un message le dit. Un téléphone qui n’avait jamais ouvert le plateau affiche « Plateau introuvable », comme pour un lien incomplet : l’appli ne peut pas faire la différence.
+- **Un plateau déjà créé garde l’ordre de ses rencontres**, même si une mise à jour de l’appli change l’ordre proposé. Pour prendre le nouveau : « Mise en place », « Ajuster les rencontres », puis « Revenir à l’ordre proposé ».
 - **La première ouverture demande du réseau**, de même que créer un plateau ou changer la mise en place avec Firebase. Ensuite, l’appli s’ouvre sans réseau et les scores saisis partent au retour de la connexion. Si l’appli affiche « Réseau revenu, rechargez », ou si le bandeau « Hors ligne » reste affiché alors que le réseau est revenu, rechargez la page : les saisies en attente sont gardées.
 
 ## Premier essai réel
@@ -80,6 +86,7 @@ Déposez le logo du club sous le nom exact `assets/logo.png` : PNG à fond trans
 - [ ] A change la mise en place (par exemple, une équipe de plus) : la confirmation annonce les scores perdus ou conservés, et les scores conservés sont toujours là sur les deux téléphones.
 - [ ] B passe en mode avion, saisit deux essais : le bandeau « Hors ligne » s’affiche. B quitte le mode avion : les essais arrivent sur A et le bandeau disparaît.
 - [ ] B ferme l’appli, passe en mode avion et la rouvre : le plateau s’affiche. B saisit un essai, puis quitte le mode avion **sans recharger la page** : l’essai arrive sur A en quelques secondes. À faire surtout sur iPhone.
+- [ ] A crée un second plateau, B l’ouvre, A le supprime : B voit « Ce plateau a été supprimé par l’organisateur ».
 - [ ] Sur chaque téléphone, « Résultats » puis « Enregistrer en PDF » : la feuille s’affiche et s’enregistre sous le nom du plateau. Sur iPhone, essayez aussi depuis l’icône de l’écran d’accueil ; si l’impression ne s’y ouvre pas, utilisez « Copier le récapitulatif ».
 
 Si rien n’arrive sur le second téléphone, vérifiez dans l’ordre : la ligne `databaseURL`, la connexion anonyme activée, les règles collées et publiées.
@@ -100,5 +107,7 @@ npm run version                 # après toute modification de l’appli
 En développement, le service worker sert les fichiers enregistrés : cochez « Bypass for network » dans les outils du navigateur, ou lancez `npm run version` après chaque changement.
 
 Version du SDK Firebase : `SDK` dans `js/store.js` et `SDK_FILES` dans `sw.js`, à changer ensemble (`npm test` le vérifie).
+
+Nombre de clubs : `MIN_CLUBS` et `MAX_CLUBS` dans `js/state.js`. `database.rules.json` les fixe aussi, avec les identifiants d’équipes et la liste des 45 positions de rencontres (5 clubs à 2 équipes, exception cochée) : à changer ensemble.
 
 Polices : Barlow Condensed et Inter (SIL Open Font License, `assets/fonts/`). QR code : qrcode-generator 1.4.4 (MIT, `js/vendor/`).

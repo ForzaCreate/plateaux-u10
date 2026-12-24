@@ -24,7 +24,9 @@ function loadPlaywright() {
 export const launchBrowser = () => loadPlaywright().chromium.launch();
 
 // Sert l'appli sous /plateaux/, comme GitHub Pages. overrides : { chemin: texte à la place du fichier }.
+// Sans Firebase par défaut, quel que soit le contenu de js/firebase-config.js.
 export async function serveApp(overrides = {}) {
+  overrides["js/firebase-config.js"] ??= "export default null;";
   const server = http.createServer(async (request, response) => {
     const file = new URL(request.url, "http://local").pathname.replace("/plateaux/", "") || "index.html";
     response.setHeader("access-control-allow-origin", "*"); // comme gstatic.com, qui sert le SDK Firebase

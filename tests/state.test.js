@@ -1,12 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  MAX_CLUBS,
+  MIN_CLUBS,
   applyConfig,
   applyPending,
   applyToHalf,
   bumpScore,
   canEdit,
+  clubMarks,
   explainRefusal,
+  hasClubConflict,
   isOrphan,
   isValidOp,
   isValidPlateau,
@@ -14,6 +18,7 @@ import {
   newPlateau,
   normalizePlateau,
   setDone,
+  teamRenumbering,
   validateClubs,
 } from "../js/state.js";
 
@@ -135,6 +140,85 @@ test("validateClubs : message, espaces, nom de Noisy imposé, autres champs gard
   assert.deepEqual(clubs[1], neuilly);
 });
 
+// Clubs supplémentaires, après les trois de base.
+const torcy = { name: "Torcy", teams: 1, color: "#7e22ce", key: "ktorcy" };
+const meaux = { name: "Meaux", teams: 2, color: "#111827", key: "kmeaux" };
+const five = [n, neuilly, c, torcy, meaux];
+
+test("validateClubs : de 3 à 5 clubs", () => {
+  assert.deepEqual([MIN_CLUBS, MAX_CLUBS], [3, 5]);
+  for (const count of [3, 4, 5]) assert.equal(validateClubs(five.slice(0, count)).ok, true, count);
+  for (const clubs of [five.slice(0, 2), [...five, { ...torcy, name: "Lagny" }]]) {
+    const { ok, error } = validateClubs(clubs);
+    assert.deepEqual([ok, error], [false, "Il faut de 3 à 5 clubs"]);
+  }
+});
+
+test("validateClubs : noms par défaut et doublons sur les clubs 4 et 5", () => {
+  const blank = { name: "", teams: 1 };
+  assert.deepEqual(validateClubs([n, neuilly, c, blank, blank]).clubs.slice(3).map((x) => x.name), ["Club 4", "Club 5"]);
+  assert.equal(validateClubs([n, neuilly, c, torcy, { ...meaux, name: "neuilly" }]).ok, false);
+});
+
+// --- Clubs ajoutés ou retirés ---
+
+test("applyConfig : un quatrième club ne touche pas aux scores, même si les demies deviennent complètes", () => {
+  const p = withScores({ "c0t1-c1t1": { h1: half(2, 1) }, "c2t1-c0t2": { h1: half(1, 0) } });
+  const next = applyConfig(p, { ...base, clubs: five.slice(0, 4) });
+  assert.deepEqual(next.scores, p.scores);
+  assert.equal(modeOf(next, "c2t1-c0t2"), "full");
+  assert.ok(isValidPlateau(next));
+});
+
+const fiveScores = {
+  "c0t1-c1t1": { h1: half(2, 1) },
+  "c3t1-c0t1": { h1: half(9, 9) }, // Torcy, retiré
+  "c0t1-c4t1": { h1: half(3, 4) }, // Meaux, qui prend sa place
+};
+// Le club 4 (Torcy) est retiré : le club 5 (Meaux) devient le club 4.
+const withoutTorcy = { ...base, clubs: [n, neuilly, c, meaux], previous: { clubs: five, origins: [0, 1, 2, 4] } };
+
+test("applyConfig : le club 4 retiré, les scores du club 5 le suivent et ne se mélangent pas", () => {
+  const p = withScores(fiveScores, { ...base, clubs: five });
+  const next = applyConfig(p, withoutTorcy);
+  assert.deepEqual(next.scores, { "c0t1-c1t1": fiveScores["c0t1-c1t1"], "c0t1-c3t1": fiveScores["c0t1-c4t1"] });
+  assert.equal("previous" in next.config, false);
+  assert.ok(isValidPlateau(next));
+});
+
+test("applyConfig : le même retrait envoyé deux fois (réponse perdue) ne décale pas deux fois", () => {
+  const once = applyConfig(withScores(fiveScores, { ...base, clubs: five }), withoutTorcy);
+  assert.deepEqual(applyConfig(once, withoutTorcy), once);
+});
+
+test("applyConfig : un club retiré puis un autre ajouté à sa place ne reprend pas ses scores", () => {
+  const four = five.slice(0, 4);
+  const p = withScores({ "c3t1-c0t1": { h1: half(9, 9) }, "c0t1-c1t1": { h1: half(2, 1) } }, { ...base, clubs: four });
+  const clubs = [n, neuilly, c, { ...torcy, name: "Lagny" }];
+  const next = applyConfig(p, { ...base, clubs, previous: { clubs: four, origins: [0, 1, 2, null] } });
+  assert.deepEqual(Object.keys(next.scores), ["c0t1-c1t1"]);
+});
+
+test("teamRenumbering : nouvel identifiant de chaque équipe, null pour un club retiré", () => {
+  const p = withScores({}, { ...base, clubs: five });
+  const ids = ["c0t2", "c3t1", "c4t2"];
+  assert.deepEqual(ids.map(teamRenumbering(p, withoutTorcy)), ["c0t2", null, "c3t2"]);
+  assert.deepEqual(ids.map(teamRenumbering(p, { clubs: five })), ids);
+  // Firebase rend les champs dans un autre ordre.
+  const synced = five.map(({ name, ...rest }) => ({ ...rest, name }));
+  assert.deepEqual(ids.map(teamRenumbering(p, { ...withoutTorcy, previous: { clubs: synced, origins: [0, 1, 2, 4] } })), ["c0t2", null, "c3t2"]);
+});
+
+test("hasClubConflict : ni les clubs de départ, ni ceux que l'on enregistre", () => {
+  const on = (clubs) => withScores(fiveScores, { ...base, clubs });
+  assert.equal(hasClubConflict(on(five), withoutTorcy), false);
+  assert.equal(hasClubConflict(on(withoutTorcy.clubs), withoutTorcy), false); // déjà enregistré
+  const other = on([n, neuilly, c, torcy]); // un autre onglet a retiré Meaux
+  assert.equal(hasClubConflict(other, withoutTorcy), true);
+  assert.throws(() => applyConfig(other, withoutTorcy));
+  assert.equal(hasClubConflict(other, { ...base, clubs: five }), false); // sans mise en place de départ
+});
+
 test("normalizePlateau rétablit ce que Firebase n'enregistre pas (vides)", () => {
   assert.equal(normalizePlateau(null), null);
   const p = normalizePlateau({ id: "p1", config: { clubs: [n] } });
@@ -148,6 +232,12 @@ test("isValidPlateau accepte tout ce que l'appli enregistre", () => {
     for (const sameClub of [false, true]) {
       const clubs = base.clubs.map((club, i) => ({ ...club, teams: teams[i] }));
       assert.equal(isValidPlateau(newPlateau({ clubs, terrains: 1, sameClub }, "owner", "p1", 100)), true);
+    }
+  }
+  for (const count of [4, 5]) {
+    for (const sameClub of [false, true]) {
+      const clubs = five.slice(0, count).map((club) => ({ ...club, teams: 2 }));
+      assert.equal(isValidPlateau(newPlateau({ clubs, terrains: 2, sameClub }, "owner", "p1", 100)), true);
     }
   }
   const open = { a: 1, b: 0, done: false, by: "Léa", at: 1.5 };
@@ -174,10 +264,10 @@ test("isValidPlateau refuse un plateau piégé ou abîmé", () => {
     null, undefined, "zzz", 3, [], {},
     { ...p, id: undefined }, { ...p, owner: 3 }, { ...p, createdAt: "hier" }, { ...p, createdAt: 1e300 },
     { ...p, config: undefined }, { ...p, config: "zzz" }, { ...p, scores: "zzz" }, { ...p, scores: [] },
-    config({ clubs: "zzz" }), config({ clubs: p.config.clubs.slice(1) }), config({ clubs: [n, null, c] }),
+    config({ clubs: "zzz" }), config({ clubs: p.config.clubs.slice(1) }), config({ clubs: [n, null, c] }), config({ clubs: [...five, torcy] }),
     config({ terrains: html }), config({ terrains: "2" }), config({ sameClub: undefined }),
     club({ name: "" }), club({ name: 3 }), club({ name: "x".repeat(31) }), club({ teams: 3 }), club({ teams: "2" }),
-    club({ color: "red" }), club({ color: "#b91c1c;background:url(//x)" }), club({ color: "#b91c1c\n" }), club({ color: ["#b91c1c"] }),
+    club({ color: "red" }), club({ key: 3 }), club({ key: "" }), club({ color: "#b91c1c;background:url(//x)" }), club({ color: "#b91c1c\n" }), club({ color: ["#b91c1c"] }),
     config({ fixtures: "zzz" }), config({ fixtures: [null] }), config({ fixtures: [first, first] }),
     config({ fixtures: [first, { id: "c1t1-c0t1", a: "c1t1", b: "c0t1", mode: "full" }] }),
     fixture({ id: `c0t1-c1t1${html}` }), fixture({ id: "c0t1-c1t2" }), fixture({ mode: "constructor" }), fixture({ mode: undefined }), fixture({ mode: ["full"] }),
@@ -229,6 +319,56 @@ test("locateOp : rencontre disparue ou mi-temps non jouée", () => {
   assert.ok(locateOp(p, bumpOp({ fixtureId: "c2t1-c0t2", half: "h1" })));
 });
 
+// Saisies faites avant que Torcy (club 4) soit retiré : Meaux (club 5) prend sa place.
+const marks = (clubs) => clubMarks({ config: { clubs } });
+const torcyOp = (extra) => bumpOp({ fixtureId: "c3t1-c0t1", ...marks(five), ...extra });
+const meauxOp = (extra) => bumpOp({ fixtureId: "c4t1-c0t1", ...marks(five), ...extra });
+const located = (clubs, op) => {
+  const target = locateOp(withScores({}, { ...base, clubs }), op);
+  return target && [target.fixtureId, target.side].join(" ");
+};
+
+test("clubMarks : noms et repères de tous les clubs, null pour les trois premiers", () => {
+  assert.deepEqual(marks(five), {
+    clubs: ["Noisy-le-Grand", "Neuilly", "Champs", "Torcy", "Meaux"],
+    keys: [null, null, null, "ktorcy", "kmeaux"],
+  });
+});
+
+test("locateOp : une saisie suit son club, et ne passe jamais à un autre", () => {
+  const four = [n, neuilly, c, meaux];
+  assert.equal(located(five, torcyOp()), "c3t1-c0t1 a");
+  assert.equal(located(four, torcyOp()), null);
+  assert.equal(located(four, meauxOp()), "c0t1-c3t1 b"); // Meaux a deux équipes : la rencontre change de sens
+  assert.equal(located([n, neuilly, c, { ...meaux, teams: 1 }], meauxOp()), "c3t1-c0t1 a");
+});
+
+test("locateOp : le nom ne compte pas, même s'il passe d'un club à l'autre", () => {
+  // Clubs 4 et 5 sans nom : le survivant s'appelle « Club 4 », comme le club retiré.
+  const named4 = { ...meaux, teams: 1, name: "Club 4" };
+  assert.equal(located([n, neuilly, c, named4], torcyOp()), null);
+  assert.equal(located([n, neuilly, c, named4], meauxOp()), "c3t1-c0t1 a");
+  // Un club ajouté ensuite, sous le nom du club retiré.
+  const added = [n, neuilly, c, { ...meaux, teams: 1 }, { ...torcy, key: "kautre" }];
+  assert.equal(located(added, torcyOp()), null);
+  assert.equal(located(added, meauxOp()), "c3t1-c0t1 a");
+  // Renommé, et un autre retiré en même temps.
+  assert.equal(located([n, neuilly, c, { ...meaux, teams: 1, name: "Meaux RC" }], meauxOp()), "c3t1-c0t1 a");
+});
+
+test("locateOp : les trois premiers clubs gardent leur place, comme les saisies sans repères", () => {
+  assert.equal(located([n, { ...neuilly, name: "Champs" }, { ...c, name: "Neuilly" }], bumpOp({ ...marks(five) })), "c2t1-c0t1 a");
+  assert.equal(located(five, torcyOp({ clubs: undefined, keys: undefined })), "c3t1-c0t1 a");
+  assert.equal(located(five, torcyOp({ keys: undefined })), "c3t1-c0t1 a"); // version précédente : noms seulement
+});
+
+test("locateOp : la saisie retrouvée porte les repères actuels, elle ne se décale pas deux fois", () => {
+  const four = withScores({}, { ...base, clubs: [n, neuilly, c, { ...meaux, teams: 1 }] });
+  const once = locateOp(four, meauxOp());
+  assert.deepEqual(once.keys, [null, null, null, "kmeaux"]);
+  assert.deepEqual(locateOp(four, once), once);
+});
+
 test("explainRefusal : null si la saisie est permise, sinon le motif en français", () => {
   const p = withScores({ "c2t1-c0t1": { h1: half(1, 0, { by: "Camille" }) } });
   assert.equal(explainRefusal(p, bumpOp({ half: "h2" }), "u2"), null);
@@ -263,5 +403,9 @@ test("isValidOp écarte une saisie malformée", () => {
     assert.ok(!isValidOp({ ...bump, ...wrong }), JSON.stringify(wrong));
   }
   assert.ok(!isValidOp({ ...done, done: "oui" }));
+  assert.ok(isValidOp({ ...bump, clubs: ["Noisy-le-Grand", "Neuilly", "Champs"] }));
+  for (const clubs of ["zzz", [1], null]) assert.ok(!isValidOp({ ...bump, clubs }));
+  assert.ok(isValidOp({ ...bump, keys: [null, null, null, "k1"] }));
+  for (const keys of ["zzz", [1], null]) assert.ok(!isValidOp({ ...bump, keys }));
   assert.ok(!isValidOp(null));
 });

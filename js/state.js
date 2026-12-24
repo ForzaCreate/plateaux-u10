@@ -4,18 +4,28 @@ import { buildTeams, generateFixtures } from "./fixtures.js";
 
 const NOISY_NAME = "Noisy-le-Grand";
 const NAME_MAX = 30;
+export const MIN_CLUBS = 3;
+export const MAX_CLUBS = 5; // comme dans database.rules.json
 export const SCORE_MAX = 99; // comme dans database.rules.json
 const EMPTY_HALF = { a: 0, b: 0, done: false };
 // Mi-temps jouées selon le mode de la rencontre.
 const PLAYED_HALVES = { full: ["h1", "h2"], half1: ["h1"], half2: ["h2"], off: [] };
 
 // --- Mise en place ---
+//
+// club : { name, teams, color, key }. key, un repère au hasard, n'existe que sur les clubs ajoutés (4 et 5) :
+// eux seuls peuvent changer de place, quand un autre est retiré, et un nom peut passer d'un club à l'autre.
+
+const isClubCount = (count) => count >= MIN_CLUBS && count <= MAX_CLUBS;
 
 export function validateClubs(clubs) {
   const cleaned = clubs.map((club, index) => {
     const typed = String(club.name ?? "").trim().slice(0, NAME_MAX).trim();
     return { ...club, name: index === 0 ? NOISY_NAME : typed || `Club ${index + 1}` };
   });
+  if (!isClubCount(clubs.length)) {
+    return { ok: false, clubs: cleaned, error: `Il faut de ${MIN_CLUBS} à ${MAX_CLUBS} clubs` };
+  }
   const names = new Set(cleaned.map((club) => club.name.toLowerCase()));
   if (names.size < cleaned.length) {
     return { ok: false, clubs: cleaned, error: "Deux clubs portent le même nom" };
@@ -43,14 +53,44 @@ const pairKey = (a, b) => [a, b].sort().join("-");
 const flipHalves = (halves) =>
   Object.fromEntries(Object.entries(halves).map(([key, half]) => [key, { ...half, a: half.b, b: half.a }]));
 
-// Change la mise en place. Une rencontre qui existe encore garde toutes ses mi-temps, même
-// celles que son nouveau mode ne joue pas : les classements les ignorent.
-export function applyConfig(plateau, newConfig) {
+const sameClubs = (p, q) =>
+  p.length === q.length && p.every((club, i) => ["name", "teams", "color", "key"].every((key) => club[key] === q[i][key]));
+
+// Vrai si les clubs du plateau ne sont ni ceux de départ, ni les nouveaux : ils ont été changés ailleurs
+// pendant la modification, et on ne sait plus quel club a pris la place de quel autre.
+export const hasClubConflict = ({ config }, { clubs, previous }) =>
+  Boolean(previous) && !sameClubs(previous.clubs, config.clubs) && !sameClubs(clubs, config.clubs);
+
+// L'identifiant d'une équipe contient la place de son club : quand le club 4 est retiré, le club 5
+// prend cette place. Renvoie la fonction qui donne le nouvel identifiant, ou null pour un club retiré.
+// clubs, previous : la nouvelle mise en place (voir applyConfig). previous vaut { clubs, origins } : les
+// clubs de départ et, pour chaque nouveau club, sa place d'avant (null s'il est ajouté). Si le plateau a
+// déjà les nouveaux clubs, la modification est déjà enregistrée (réponse du serveur perdue, puis nouvel
+// envoi) : on ne décale pas une seconde fois.
+export function teamRenumbering(plateau, { clubs, previous }) {
+  if (hasClubConflict(plateau, { clubs, previous })) throw new Error("Les clubs du plateau ont changé.");
+  if (!previous || !sameClubs(previous.clubs, plateau.config.clubs)) return (id) => id;
+  return (id) => {
+    const index = previous.origins.indexOf(Number(id[1]));
+    return index === -1 ? null : `c${index}${id.slice(2)}`;
+  };
+}
+
+// Change la mise en place. previous : voir teamRenumbering ; vérifier hasClubConflict d'abord.
+// Une rencontre qui existe encore garde toutes ses mi-temps, même celles que son nouveau mode ne
+// joue pas : les classements les ignorent.
+export function applyConfig(plateau, { previous, ...newConfig }) {
   const config = buildConfig(newConfig);
-  const previous = new Map(plateau.config.fixtures.map((f) => [pairKey(f.a, f.b), f]));
+  const renumber = teamRenumbering(plateau, { clubs: config.clubs, previous });
+  const oldFixtures = new Map(
+    plateau.config.fixtures.map(({ id, ...f }) => {
+      const [a, b] = [renumber(f.a), renumber(f.b)];
+      return [pairKey(a, b), { id, a }];
+    }),
+  );
   const scores = {};
   for (const fixture of config.fixtures) {
-    const old = previous.get(pairKey(fixture.a, fixture.b));
+    const old = oldFixtures.get(pairKey(fixture.a, fixture.b));
     const oldHalves = old && plateau.scores[old.id];
     if (!oldHalves) continue;
     const flipped = old.a !== fixture.a;
@@ -79,7 +119,8 @@ const isValidClub = (club) =>
   isRecord(club) &&
   isText(club.name) && club.name !== "" && club.name.length <= NAME_MAX &&
   [1, 2].includes(club.teams) &&
-  isText(club.color) && /^#[0-9a-f]{6}$/.test(club.color);
+  isText(club.color) && /^#[0-9a-f]{6}$/.test(club.color) &&
+  (club.key === undefined || (isText(club.key) && club.key !== ""));
 
 const isValidFixture = (fixture, teamIds) =>
   isRecord(fixture) &&
@@ -112,7 +153,7 @@ export function isValidPlateau(plateau) {
   const { config, scores } = plateau;
   if (!isRecord(config) || ![1, 2].includes(config.terrains) || typeof config.sameClub !== "boolean") return false;
   const { clubs, fixtures } = config;
-  if (!Array.isArray(clubs) || clubs.length !== 3 || !clubs.every(isValidClub)) return false;
+  if (!Array.isArray(clubs) || !isClubCount(clubs.length) || !clubs.every(isValidClub)) return false;
   const teamIds = buildTeams(clubs).map((team) => team.id);
   if (!Array.isArray(fixtures) || !fixtures.every((fixture) => isValidFixture(fixture, teamIds))) return false;
   const pairs = new Set(fixtures.map(({ a, b }) => pairKey(a, b)));
@@ -143,7 +184,8 @@ export function canEdit(half, uid, owner) {
 }
 
 // --- Saisies (« op ») : { type: "bump", side, delta } ou { type: "done", done },
-// avec { fixtureId, half: "h1"|"h2", by, at } ---
+// avec { fixtureId, half: "h1"|"h2", by, at, clubs, keys }. clubs, keys : voir clubMarks, au moment de la
+// saisie, car fixtureId ne contient que la place des clubs (absents des saisies d'une version précédente) ---
 
 const AUTHOR_MAX = 40; // comme dans database.rules.json
 
@@ -151,18 +193,36 @@ const AUTHOR_MAX = 40; // comme dans database.rules.json
 export function isValidOp(op) {
   if (!op || !["h1", "h2"].includes(op.half) || !Number.isFinite(op.at)) return false;
   if (typeof op.fixtureId !== "string" || !op.fixtureId.includes("-")) return false;
+  if (op.clubs !== undefined && !(Array.isArray(op.clubs) && op.clubs.every(isText))) return false;
+  if (op.keys !== undefined && !(Array.isArray(op.keys) && op.keys.every((key) => key === null || isText(key)))) return false;
   if (typeof op.by !== "string" || op.by === "" || op.by.length > AUTHOR_MAX) return false;
   if (op.type === "done") return typeof op.done === "boolean";
   return op.type === "bump" && ["a", "b"].includes(op.side) && Number.isInteger(op.delta) && op.delta !== 0;
 }
 
-// Retrouve la rencontre visée dans la mise en place actuelle, même si son sens
-// a changé depuis la saisie. null si cette mi-temps ne se joue plus.
+// Ce qu'une saisie retient des clubs : leurs noms, pour en parler, et leurs repères, pour les retrouver.
+export const clubMarks = ({ config }) => ({
+  clubs: config.clubs.map((club) => club.name),
+  keys: config.clubs.map((club) => club.key ?? null),
+});
+
+// Identifiant actuel d'une équipe désignée quand les clubs avaient ces repères ; null si son club est
+// retiré. Un club sans repère n'a pas pu changer de place.
+export function currentTeamId(plateau, teamId, keys) {
+  const key = keys?.[Number(teamId[1])];
+  if (!key) return teamId;
+  const index = plateau.config.clubs.findIndex((club) => club.key === key);
+  return index === -1 ? null : `c${index}${teamId.slice(2)}`;
+}
+
+// Retrouve la rencontre visée dans la mise en place actuelle, même si son sens ou la place de ses
+// clubs a changé depuis la saisie. null si cette mi-temps ne se joue plus.
 export function locateOp(plateau, op) {
-  const [a, b] = op.fixtureId.split("-");
+  const [a, b] = op.fixtureId.split("-").map((id) => currentTeamId(plateau, id, op.keys));
+  if (!a || !b) return null;
   const fixture = plateau.config.fixtures.find((f) => pairKey(f.a, f.b) === pairKey(a, b));
   if (!fixture || !PLAYED_HALVES[fixture.mode].includes(op.half)) return null;
-  const located = { ...op, fixtureId: fixture.id };
+  const located = { ...op, fixtureId: fixture.id, ...clubMarks(plateau) };
   if (op.type === "bump" && fixture.a !== a) located.side = op.side === "a" ? "b" : "a";
   return located;
 }

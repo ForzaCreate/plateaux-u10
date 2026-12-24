@@ -51,6 +51,11 @@ async function assertFits(page) {
 }
 
 const pause = (page) => page.waitForTimeout(TAP_GUARD);
+// Répond à une confirmation, une fois passé le délai pendant lequel elle ignore les touches.
+async function answer(page, value) {
+  await pause(page);
+  await page.click(`#dialog [value=${value}]`);
+}
 async function tab(page, name) {
   await pause(page);
   await page.click(`#tabs a[href$="/${name}"]`);
@@ -173,7 +178,7 @@ async function openSavedPlateau(page, { teams, names = ["Neuilly", "Champs"], te
       const clubs = ["Noisy-le-Grand", ...options.names].map((name, index) => ({
         name,
         teams: options.teams[index],
-        color: ["#0072cf", "#b91c1c", "#facc15"][index],
+        color: ["#0072cf", "#b91c1c", "#facc15", "#7e22ce", "#111827"][index],
       }));
       const createdAt = new Date(2026, 11, 24, 9, 5).getTime();
       const plateau = newPlateau({ clubs, terrains: options.terrains, sameClub: options.sameClub }, options.owner, "p1", createdAt);
@@ -202,6 +207,8 @@ for (const [name, options, expected] of [
   ["en-cours-1-1-1", { teams: [1, 1, 1], terrains: 1 }, { scopes: ["firsts"], matches: 3, pages: 1 }],
   ["termine-1-1-1", { teams: [1, 1, 1], terrains: 1, finished: true }, { scopes: ["firsts"], matches: 3, pages: 1 }],
   ["termine-2-2-2-noms-longs", { teams: [2, 2, 2], finished: true, names: ["Rugby Club de Champs-sur-Marne", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"] }, { scopes: ["firsts", "all"], matches: 15, pages: 2 }],
+  ["en-cours-2-1-2-1", { teams: [2, 1, 2, 1], names: ["Neuilly", "Champs", "Torcy"] }, { scopes: ["firsts", "all"], matches: 13, pages: 2 }],
+  ["termine-2-2-2-2-2", { teams: [2, 2, 2, 2, 2], finished: true, names: ["Neuilly", "Champs", "Torcy", "Meaux"] }, { scopes: ["firsts", "all"], matches: 45, pages: 4 }],
 ]) {
   test(`impression : nom, classements et tous les matchs, ${name}`, async () => {
     const page = await newPhone({ viewport: SIZES[0] });
@@ -340,6 +347,17 @@ test("Firebase activé après coup : un plateau local reste consultable, en lect
   assert.equal(await page.locator(".qr").count(), 0);
   assert.equal(await stored(), before);
   assert.equal(firebase.get(`plateaux/${id}`), null);
+
+  // Il se supprime de ce téléphone, même sans réseau.
+  await goHome(page);
+  await setNetwork(page, false);
+  await page.click(".plateau-remove");
+  assert.match(await textOf(page, "#dialog"), /Il n’existe que sur ce téléphone/);
+  await shot(page, "plateau-local-supprimer-360x600");
+  await answer(page, "confirm");
+  await page.waitForSelector("text=Plateau supprimé.");
+  assert.equal(await stored(), null);
+  assert.equal(await page.locator(".plateau-link").count(), 0);
   assert.deepEqual(firebase.errors, []);
 });
 
@@ -367,6 +385,472 @@ test("mise en place : les ajustements suivent les changements d'équipes, ou leu
   assert.equal(await page.getAttribute("#mode-c0t1-c1t1-off", "aria-pressed"), "true");
   await page.click("#terrains-1");
   assert.equal(await page.locator(".actionbar [role=status]").count(), 0);
+});
+
+// Noisy 2, Neuilly 1, Champs 2, Torcy 1.
+async function fillFourClubs(page) {
+  await fillSetup(page);
+  await page.click("#teams-1-1");
+  await page.click("#teams-2-2");
+  await page.click("#add-club");
+  await pause(page);
+  await page.fill("#name-3", "Torcy");
+}
+const setupClubs = (page) => page.locator(".club input[type=text]").evaluateAll((inputs) => inputs.map((input) => input.value));
+
+test("trois clubs par défaut : « Ajouter un club » est la seule nouveauté de l'écran", async () => {
+  const page = await newPhone({ viewport: SIZES[0] });
+  await fillSetup(page);
+  assert.equal(await page.locator(".club").count(), 3);
+  assert.equal(await page.locator("[data-action=removeClub], .rotation-count").count(), 0);
+  assert.equal(await page.innerText("#add-club"), "Ajouter un club");
+  await assertFits(page);
+  await shot(page, "mise-en-place-3-clubs", true);
+  await page.context().close();
+});
+
+test("ajouter et retirer des clubs : couleurs libres, focus, noms, ajustements gardés", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await fillSetup(page);
+  await page.click("#adjust-summary");
+  await page.click("#mode-c0t1-c1t1-off");
+  await page.click("#add-club");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "name-3");
+  assert.equal(await page.getAttribute("#name-3", "placeholder"), "Club 4");
+  await pause(page);
+  await page.fill("#name-3", "neuilly");
+  assert.match(await page.innerText("#setup-error"), /même nom/);
+  await page.fill("#name-3", "Torcy");
+  assert.equal(await page.innerText("#setup-error"), "");
+  await page.click("#add-club");
+  await pause(page);
+  assert.equal(await page.locator("#add-club").count(), 0, "cinq clubs au plus");
+  await assertFits(page);
+  const colors = await page.locator(".swatch[aria-pressed=true]").evaluateAll((all) => all.map((swatch) => swatch.dataset.value));
+  assert.equal(new Set(colors).size, 4);
+  assert.equal(await page.getAttribute("#mode-c0t1-c1t1-off", "aria-pressed"), "true");
+  assert.match(await page.innerText("#preview"), /\d+ rotations par série\s+C’est beaucoup/);
+
+  // Club 5 ajusté à la main, puis club 4 retiré : l'ajustement suit le club 5.
+  await page.fill("#name-4", "Meaux");
+  await page.click("[id^=mode-][id*=c4t1][id*=c0t1][id$=-off]");
+  await page.dblclick("#remove-club-3"); // touche doublée : un seul club retiré
+  await pause(page);
+  assert.deepEqual(await setupClubs(page), ["Neuilly", "Champs", "Meaux"]);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "add-club");
+  assert.equal(await page.getAttribute("[id^=mode-][id*=c3t1][id*=c0t1][id$=-off]", "aria-pressed"), "true");
+  assert.equal(await page.locator(".actionbar [role=status]").count(), 0);
+  await page.click("#remove-club-3");
+  assert.match(await page.innerText(".actionbar"), /ajustements sur les rencontres retirées sont perdus/);
+  assert.equal(await page.locator(".club").count(), 3);
+  assert.equal(await page.getAttribute("#mode-c0t1-c1t1-off", "aria-pressed"), "true");
+  await page.context().close();
+});
+
+for (const viewport of SIZES) {
+  const size = `${viewport.width}x${viewport.height}`;
+  test(`parcours complet à 4 clubs, 2+1+2+1 sur 2 terrains, ${size}`, async () => {
+    const page = await newPhone({ viewport, permissions: ["clipboard-read", "clipboard-write"] });
+    await fillFourClubs(page);
+    assert.equal(await page.innerText(".rotation-count"), "7 rotations par série");
+    assert.doesNotMatch(await page.innerText("#preview"), /C’est beaucoup/);
+    await assertFits(page);
+    await shot(page, `mise-en-place-4-clubs-${size}`, true);
+    await launchPlateau(page, "Camille");
+    await assertFits(page);
+    assert.match(await page.innerText(".plateau-title"), /Noisy-le-Grand, Neuilly, Champs, Torcy$/i);
+    assert.equal(await page.locator(".match-link").count(), 26);
+
+    await enterScore(page, "c0t1-c2t1-h1", 2, 1);
+    await enterScore(page, "c0t1-c2t1-h2", 1, 1);
+    await enterScore(page, "c1t1-c3t1-h1", 0, 1);
+    await enterScore(page, "c1t1-c3t1-h2", 0, 0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(page, `matchs-4-clubs-${size}`, true);
+    await tab(page, "classement");
+    await page.waitForSelector(".standings");
+    await assertFits(page);
+    assert.deepEqual(await rowsOf(page, "[data-scope=firsts] tbody"), [
+      "1 Noisy-le-Grand 1 3 1 1 0 0 3 2 +1",
+      "2 Torcy 3 1 1 0 0 1 0 +1",
+      "3 Champs 1 0 1 0 0 1 2 3 −1",
+      "4 Neuilly 0 1 0 0 1 0 1 −1",
+    ]);
+    assert.equal(await page.locator("[data-scope=all] tbody").count(), 6);
+    await shot(page, `classement-4-clubs-${size}`, true);
+    await tab(page, "resultats");
+    await page.waitForSelector(".results");
+    await assertFits(page);
+    assert.equal(await page.locator(".sheet").count(), 13);
+    await shot(page, `resultats-4-clubs-${size}`, true);
+    await pause(page);
+    await page.click("#copy-recap");
+    await page.waitForSelector("text=Récapitulatif copié");
+    const recap = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(recap, /Noisy-le-Grand, Neuilly, Champs, Torcy\n/);
+    assert.match(recap, /Noisy-le-Grand 1 – Champs 1 : 2-1, 1-1 → 3-2/);
+    assert.match(recap, /Neuilly – Torcy : 0-1, 0-0 → 0-1/);
+    await page.context().close();
+  });
+}
+
+test("5 clubs avec Firebase : création, scores, puis club 4 retiré après confirmation ; ceux du club 5 le suivent", async () => {
+  const firebase = createFakeFirebase(browser);
+  const [camille, paul] = [await firebase.phone("camille"), await firebase.phone("paul")];
+  const { page } = camille;
+  await fillFourClubs(page);
+  await page.click("#add-club");
+  await pause(page);
+  await page.fill("#name-4", "Meaux");
+  await launchPlateau(page, "Camille");
+  const id = page.url().split("/").at(-2);
+  assert.equal(firebase.get(`plateaux/${id}/config/clubs`).length, 5);
+  await paul.page.goto(`${app.url}#/p/${id}`);
+  await paul.page.fill("#first-name", "Paul");
+  await paul.page.keyboard.press("Enter");
+  await paul.page.waitForSelector(".matches");
+  await enterScore(paul.page, "c3t1-c0t1-h1", 5, 0); // Torcy, club 4
+  await enterScore(paul.page, "c4t1-c0t1-h1", 1, 3); // Meaux, club 5
+  await enterScore(paul.page, "c0t1-c2t1-h1", 2, 2);
+
+  await page.goto(`${app.url}#/p/${id}/setup`);
+  await page.waitForSelector("#setup");
+  await pause(page);
+  await page.click("#remove-club-3");
+  await pause(page);
+  assert.deepEqual(await setupClubs(page), ["Neuilly", "Champs", "Meaux"]);
+  await page.click("[type=submit]");
+  assert.deepEqual(await rowsOf(page, ".lost-scores li"), ["Torcy – Noisy-le-Grand 1 1re mi-temps, score 5 – 0"]);
+  await shot(page, "club-retire-confirmation");
+  await answer(page, "cancel");
+  assert.equal(firebase.get(`plateaux/${id}/config/clubs`).length, 5);
+  await page.click("[type=submit]");
+  await answer(page, "confirm");
+  await page.waitForSelector(".matches");
+  const saved = firebase.get(`plateaux/${id}`);
+  assert.deepEqual(saved.config.clubs.map(({ name }) => name), ["Noisy-le-Grand", "Neuilly", "Champs", "Meaux"]);
+  assert.deepEqual(
+    Object.entries(saved.scores).map(([match, { h1 }]) => `${match} ${h1.a}-${h1.b}`).sort(),
+    ["c0t1-c2t1 2-2", "c3t1-c0t1 1-3"],
+  );
+  // L'organisateur corrige une mi-temps validée par Paul ; Paul voit le score suivre.
+  await openHalf(page, "c3t1-c0t1-h1");
+  await page.click("#reopen");
+  await until(() => firebase.get(`plateaux/${id}/scores/c3t1-c0t1/h1/done`), false);
+  await until(async () => (await paul.page.innerText("#match-c3t1-c0t1-h1")).replace(/\s+/g, " ").includes("Meaux 1"), true, "score de Meaux");
+  assert.deepEqual(firebase.errors, []);
+});
+
+for (const [label, fourth, fifth, seen] of [
+  ["nommés", "Torcy", "Meaux", "Torcy"],
+  ["sans nom", "", "", "Club 4"],
+]) {
+  test(`club 4 retiré, clubs 4 et 5 ${label} : l'écran ouvert ne passe pas au club 5, chaque saisie reste à son club`, async () => {
+    const firebase = createFakeFirebase(browser);
+    const [{ page }, paul] = [await firebase.phone("camille"), await firebase.phone("paul", { viewport: SIZES[1] })];
+    await fillFourClubs(page);
+    await page.fill("#name-3", fourth);
+    await page.click("#add-club");
+    await pause(page);
+    await page.fill("#name-4", fifth);
+    await launchPlateau(page, "Camille");
+    const id = page.url().split("/").at(-2);
+    await paul.page.goto(`${app.url}#/p/${id}`);
+    await paul.page.fill("#first-name", "Paul");
+    await paul.page.keyboard.press("Enter");
+    // Hors ligne, Paul valide 2-0 pour le club 5, saisit un essai pour le club 4 et reste sur cet écran.
+    await paul.page.waitForSelector(".matches");
+    await setNetwork(paul.page, false);
+    await enterScore(paul.page, "c4t1-c0t1-h1", 2, 0);
+    await openHalf(paul.page, "c3t1-c0t1-h1");
+    await paul.page.click("#step-a1");
+
+    await page.goto(`${app.url}#/p/${id}/setup`);
+    await page.waitForSelector("#setup");
+    await pause(page);
+    await page.click("#remove-club-3");
+    await pause(page);
+    // Puis un autre club sans nom : il ne doit rien recevoir non plus.
+    await page.click("#add-club");
+    await pause(page);
+    assert.equal(await page.innerText("#setup-error"), "");
+    await page.click("[type=submit]");
+    await page.waitForSelector(".matches");
+
+    await setNetwork(paul.page, true);
+    await paul.page.waitForSelector("text=Mi-temps retirée");
+    await paul.page.waitForSelector(".toast");
+    assert.equal(
+      await textOf(paul.page, ".toast p"),
+      `Votre saisie sur ${seen} (club retiré) – Noisy-le-Grand 1 (1re mi-temps) n’a pas été enregistrée : cette mi-temps ne fait plus partie du plateau.`,
+    );
+    const { config, scores } = firebase.get(`plateaux/${id}`);
+    assert.deepEqual(config.clubs.slice(3).map(({ name }) => name), [fifth || "Club 4", "Club 5"]);
+    assert.equal(new Set(config.clubs.slice(3).map(({ key }) => key)).size, 2);
+    assert.deepEqual(Object.entries(scores).map(([match, { h1 }]) => `${match} ${h1.a}-${h1.b}`), ["c3t1-c0t1 2-0"]);
+    await shot(paul.page, "club-retire-refus-360x600");
+    assert.deepEqual(firebase.errors, []);
+  });
+}
+
+// --- Supprimer un plateau ---
+
+const idOf = (page) => page.url().split("/").at(-2);
+async function join(page, id, name) {
+  await page.goto(`${app.url}#/p/${id}`);
+  await page.fill("#first-name", name);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".matches");
+}
+const goHome = async (page) => {
+  await pause(page);
+  await page.click(".brand");
+  await page.waitForSelector(".plateau-link");
+  await pause(page);
+};
+
+for (const viewport of SIZES) {
+  const size = `${viewport.width}x${viewport.height}`;
+  test(`supprimer depuis le menu : confirmation, retour à l'accueil, écran « supprimé » chez les autres, ${size}`, async () => {
+    const firebase = createFakeFirebase(browser);
+    const [{ page }, paul, nina] = await Promise.all(["camille", "paul", "nina"].map((name) => firebase.phone(name, { viewport })));
+    await createPlateau(page);
+    const id = idOf(page);
+    await join(paul.page, id, "Paul");
+    await paul.page.click(".menu summary");
+    assert.equal(await paul.page.locator(".menu [data-action=deletePlateau]").count(), 0);
+    await openHalf(paul.page, "c0t1-c1t1-h1");
+
+    await page.click(".menu summary");
+    await assertFits(page);
+    await shot(page, `supprimer-menu-${size}`);
+    await page.click(".menu [data-action=deletePlateau]");
+    const text = await textOf(page, "#dialog");
+    assert.match(text, /Plateau du \d\d\/\d\d\/\d{4} – Noisy-le-Grand, Neuilly, Champs, créé à/);
+    assert.match(text, /Tous ses scores seront effacés, pour tout le monde\. Vous ne pourrez pas revenir en arrière\./);
+    assert.equal(await page.evaluate(() => document.activeElement.value), "cancel", "« Annuler » a le focus");
+    await assertFits(page);
+    await shot(page, `supprimer-confirmation-${size}`);
+    await answer(page, "cancel");
+    assert.ok(firebase.get(`plateaux/${id}`));
+
+    // Sans réseau : rien n'est supprimé.
+    await setNetwork(page, false);
+    await page.click(".menu summary");
+    await page.click(".menu [data-action=deletePlateau]");
+    await answer(page, "confirm");
+    await page.waitForSelector("text=La suppression n’a pas abouti. Pas de connexion");
+    await shot(page, `supprimer-hors-ligne-${size}`);
+    await setNetwork(page, true);
+    assert.ok(firebase.get(`plateaux/${id}`));
+
+    await page.click(".menu summary");
+    await page.click(".menu [data-action=deletePlateau]");
+    await answer(page, "confirm");
+    await page.waitForSelector(".hero");
+    await page.waitForSelector("text=Plateau supprimé.");
+    assert.equal(await page.locator(".plateau-link").count(), 0);
+    assert.equal(firebase.get(`plateaux/${id}`), null);
+    await assertFits(page);
+    await shot(page, `supprimer-fait-${size}`);
+
+    await paul.page.waitForSelector("h1:text-is('Ce plateau a été supprimé par l’organisateur')");
+    assert.equal(await paul.page.locator("#tabs:visible, #menu:visible, #dialog[open]").count(), 0);
+    await assertFits(paul.page);
+    await shot(paul.page, `supprime-autres-${size}`);
+    await paul.page.reload();
+    await paul.page.waitForSelector("text=a été supprimé par l’organisateur");
+    await paul.page.click("text=Retour à l’accueil");
+    await paul.page.waitForSelector(".hero");
+    assert.equal(await paul.page.locator(".plateau-link, .toast").count(), 0);
+
+    // Un téléphone qui n'a jamais ouvert ce plateau : le message couvre les deux cas.
+    await nina.page.goto(`${app.url}#/p/${id}`);
+    await nina.page.waitForSelector("text=Plateau introuvable");
+    assert.match(await nina.page.innerText("#screen"), /Le lien est incomplet, ou l’organisateur a supprimé ce plateau/);
+    await shot(nina.page, `introuvable-${size}`);
+    assert.deepEqual(firebase.errors, []);
+  });
+
+  test(`liste des plateaux : ouvrir, supprimer le sien, retirer celui d'un autre, ${size}`, async () => {
+    const firebase = createFakeFirebase(browser);
+    const [{ page }, paul] = await Promise.all(["camille", "paul"].map((name) => firebase.phone(name, { viewport })));
+    await createPlateau(page);
+    const kept = idOf(page);
+    await join(paul.page, kept, "Paul");
+    await fillSetup(paul.page);
+    await paul.page.click("[type=submit]");
+    await paul.page.waitForSelector(".matches");
+    const own = idOf(paul.page);
+    await goHome(paul.page);
+    const row = (id) => paul.page.locator(".plateau-list li", { has: paul.page.locator(`a[href="#/p/${id}/matchs"]`) });
+    assert.match(await row(own).locator("button").innerText(), /^Supprimer ce plateau/);
+    assert.match(await row(kept).locator("button").innerText(), /^Retirer de ma liste/);
+    await assertFits(paul.page);
+    await paul.page.locator(".plateau-list").scrollIntoViewIfNeeded();
+    await shot(paul.page, `liste-${size}`);
+
+    await row(kept).locator("button").click();
+    assert.match(await textOf(paul.page, "#dialog"), /Rien ne change pour les autres éducateurs/);
+    await shot(paul.page, `retirer-confirmation-${size}`);
+    await answer(paul.page, "cancel");
+    await row(kept).locator("button").click();
+    await answer(paul.page, "confirm");
+    await paul.page.waitForSelector("text=Plateau retiré de votre liste.");
+    assert.equal(await paul.page.locator(".plateau-link").count(), 1);
+    assert.ok(firebase.get(`plateaux/${kept}`));
+    await pause(paul.page);
+
+    await row(own).locator("button").click();
+    await answer(paul.page, "confirm");
+    await until(() => firebase.get(`plateaux/${own}`), null);
+    await paul.page.waitForSelector("text=Vos plateaux apparaîtront ici");
+    // Le lien fait revenir le plateau retiré.
+    await paul.page.goto(`${app.url}#/p/${kept}`);
+    await paul.page.waitForSelector(".matches");
+    await goHome(paul.page);
+    assert.equal(await row(kept).count(), 1);
+    await row(kept).locator("a").click();
+    await paul.page.waitForSelector(".matches");
+    assert.deepEqual(firebase.errors, []);
+  });
+}
+
+for (const viewport of [SIZES[1], { width: 390, height: 664 }]) {
+  test(`double appui sur « Supprimer ce plateau » : la confirmation reste ouverte, ${viewport.width}x${viewport.height}`, async () => {
+    const firebase = createFakeFirebase(browser);
+    const { page } = await firebase.phone("camille", { viewport, hasTouch: true });
+    await createPlateau(page);
+    const id = idOf(page);
+    await goHome(page);
+    await page.addStyleTag({ content: "main { padding-bottom: 900px }" }); // de quoi faire défiler
+    // La position du bouton rouge, puis la ligne amenée juste en dessous du doigt.
+    await page.tap(".plateau-remove");
+    const { y, height } = await page.locator("#dialog [value=confirm]").boundingBox();
+    await answer(page, "cancel");
+    const target = y + height / 2;
+    await page.evaluate((target) => {
+      const row = document.querySelector(".plateau-remove").getBoundingClientRect();
+      window.scrollBy({ top: row.top + row.height / 2 - target, behavior: "instant" });
+    }, target);
+    const row = await page.locator(".plateau-remove").boundingBox();
+    const [x, tapY] = [row.x + 20, row.y + row.height / 2];
+    assert.ok(Math.abs(tapY - target) < 2, "ligne alignée sur le bouton rouge");
+    await page.touchscreen.tap(x, tapY);
+    await page.waitForTimeout(120);
+    assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).value, [x, tapY]), "confirm");
+    await page.touchscreen.tap(x, tapY);
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator("#dialog[open]").count(), 1);
+    assert.ok(firebase.get(`plateaux/${id}`));
+    await pause(page);
+    await page.touchscreen.tap(x, tapY); // une vraie réponse passe
+    await until(() => firebase.get(`plateaux/${id}`), null);
+    assert.deepEqual(firebase.errors, []);
+  });
+}
+
+test("supprimé, mais la réponse du serveur se perd : retour à l'accueil quand même", async () => {
+  const firebase = createFakeFirebase(browser);
+  const { page } = await firebase.phone("camille", { viewport: SIZES[1] });
+  await createPlateau(page);
+  const id = idOf(page);
+  await page.click(".menu summary");
+  await page.click(".menu [data-action=deletePlateau]");
+  firebase.loseNextReply = true;
+  await answer(page, "confirm");
+  await until(() => firebase.get(`plateaux/${id}`), null);
+  await page.waitForSelector("text=Plateau supprimé.", { timeout: 15_000 }); // après le délai de 10 s
+  await page.waitForSelector(".hero");
+  assert.equal(await page.locator(".plateau-link").count(), 0);
+  assert.equal(await page.locator("text=n’a pas abouti").count(), 0);
+  assert.deepEqual(firebase.errors, []);
+});
+
+test("deux onglets : liste périmée remise à jour, plateau retiré ailleurs annoncé sans parler de suppression", async () => {
+  const firebase = createFakeFirebase(browser);
+  const [camille, paul] = [await firebase.phone("camille", { viewport: SIZES[1] }), await firebase.phone("paul", { viewport: SIZES[1] })];
+  await createPlateau(camille.page);
+  const id = idOf(camille.page);
+  await join(paul.page, id, "Paul");
+
+  // Paul retire le plateau dans un onglet pendant qu'il est ouvert dans l'autre.
+  const list = await paul.open();
+  await list.goto(app.url);
+  await list.click(".plateau-remove");
+  await answer(list, "confirm");
+  await paul.page.waitForSelector("text=Plateau retiré de ce téléphone");
+  assert.doesNotMatch(await paul.page.innerText("#screen"), /supprimé/);
+  await assertFits(paul.page);
+  await shot(paul.page, "retire-autre-onglet-360x600");
+  await paul.page.click("text=Rouvrir le plateau");
+  await paul.page.waitForSelector(".matches");
+
+  // Camille supprime dans un onglet ; la liste de l'autre date d'avant.
+  await goHome(camille.page);
+  const second = await camille.open();
+  await second.goto(app.url);
+  await second.click(".plateau-remove");
+  await answer(second, "confirm");
+  await second.waitForSelector("text=Plateau supprimé.");
+  assert.equal(await camille.page.locator(".plateau-link").count(), 1);
+  await camille.page.click(".plateau-remove");
+  await camille.page.waitForSelector("text=Ce plateau a déjà été supprimé.");
+  assert.equal(await camille.page.locator(".plateau-link, #dialog[open]").count(), 0);
+  assert.deepEqual(firebase.errors, []);
+});
+
+test("supprimé pendant une coupure : saisies en attente annoncées une seule fois", async () => {
+  const firebase = createFakeFirebase(browser);
+  const [{ page }, paul] = [await firebase.phone("camille"), await firebase.phone("paul", { viewport: SIZES[1] })];
+  await createPlateau(page);
+  const id = idOf(page);
+  await join(paul.page, id, "Paul");
+  await openHalf(paul.page, "c0t1-c1t1-h1");
+  await setNetwork(paul.page, false);
+  for (let count = 0; count < 3; count += 1) await paul.page.click("#step-a1");
+  await paul.page.click("#validate");
+  await goHome(page);
+  await page.click(".plateau-remove");
+  await answer(page, "confirm");
+  await until(() => firebase.get(`plateaux/${id}`), null);
+  await setNetwork(paul.page, true);
+  await paul.page.waitForSelector("h1:has-text('a été supprimé par l’organisateur')");
+  await paul.page.waitForSelector(".toast");
+  await paul.page.waitForTimeout(1_000);
+  assert.equal(await paul.page.locator(".toast").count(), 1);
+  assert.match(await textOf(paul.page, ".toast p"), /^Plateau du .* Champs a été supprimé par l’organisateur : vos saisies pas encore envoyées/);
+  assert.equal(await paul.page.locator("#offline:visible").count(), 0);
+  await assertFits(paul.page);
+  const [toast, heading] = [await paul.page.locator(".toast").boundingBox(), await paul.page.locator("h1").boundingBox()];
+  assert.ok(heading.y >= toast.y + toast.height, "le message ne couvre pas le titre");
+  await shot(paul.page, "supprime-saisies-360x600");
+  assert.deepEqual(firebase.errors, []);
+});
+
+test("sans Firebase : le plateau se supprime de ce téléphone", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await createPlateau(page);
+  await goHome(page);
+  await page.click(".plateau-remove");
+  assert.match(await textOf(page, "#dialog"), /Il n’existe que sur ce téléphone : tous ses scores seront effacés\. Vous ne pourrez pas revenir/);
+  await assertFits(page);
+  await answer(page, "confirm");
+  await page.waitForSelector("text=Plateau supprimé.");
+  assert.equal(await page.locator(".plateau-link").count(), 0);
+  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("plateau:"))), []);
+  await page.context().close();
+});
+
+test("connexion anonyme non activée : l'écran dit quoi activer, sans parler du réseau", async () => {
+  const phone = await createFakeFirebase(browser).phone("camille", { viewport: SIZES[1] });
+  phone.signInError = "auth/admin-restricted-operation";
+  await phone.page.goto(app.url);
+  await phone.page.waitForSelector("text=Connexion refusée");
+  assert.match(await phone.page.innerText("#screen"), /activez la méthode « Anonyme » dans Authentication, puis rechargez/);
+  assert.doesNotMatch(await phone.page.innerText("#screen"), /réseau/);
+  await assertFits(phone.page);
+  await shot(phone.page, "connexion-refusee-360x600");
 });
 
 test("saisie refusée : un message à la fois, qui ne couvre pas les boutons et s'efface seul", async () => {

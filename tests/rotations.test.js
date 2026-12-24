@@ -44,17 +44,39 @@ test("2 terrains, 2+2+2 : aucune équipe deux fois dans une rotation, tout est p
   assertValidOnTwoPitches(s.serie1, fx);
 });
 
-test("2+2+1 sur 2 terrains : 4 rotations par série", () => {
+test("2+2+1 sur 2 terrains : 4 rotations par série, la rencontre d'une mi-temps dans la dernière", () => {
   const { fx, s } = plateau(2, 2, 1);
-  assert.equal(scheduleRotations(s.serie1, fx, 2).length, 4);
-  assert.equal(scheduleRotations(s.serie2, fx, 2).length, 4);
+  const common = [["c0t1-c1t1", "c0t2-c1t2"], ["c2t1-c0t1", "c0t2-c1t1"], ["c2t1-c1t1", "c0t1-c1t2"]];
+  assert.deepEqual(scheduleRotations(s.serie1, fx, 2), [...common, ["c2t1-c0t2"]]);
+  assert.deepEqual(scheduleRotations(s.serie2, fx, 2), [...common, ["c2t1-c1t2"]]);
+});
+
+test("2+2+1 avec l'exception, 2 terrains : la rencontre d'une mi-temps reste dans la dernière rotation", () => {
+  const { teams } = plateau(2, 2, 1);
+  const fx = generateFixtures(teams, { sameClub: true });
+  const { serie1, serie2 } = buildSeries(fx);
+  assert.deepEqual(scheduleRotations(serie1, fx, 2).slice(-2), [["c0t1-c0t2", "c1t1-c1t2"], ["c2t1-c0t2"]]);
+  assert.deepEqual(scheduleRotations(serie2, fx, 2).at(-1), ["c2t1-c1t2"]);
 });
 
 test("restingTeams : équipes absentes de la rotation, dans l'ordre des équipes", () => {
   const { teams, fx, s } = plateau(2, 2, 1);
   const r = scheduleRotations(s.serie1, fx, 2);
   const names = (rot) => restingTeams(rot, fx, teams).map((t) => t.name);
-  assert.deepEqual(r[0], ["c0t1-c1t1", "c2t1-c0t2"]);
-  assert.deepEqual(names(r[0]), ["Neuilly 2"]);
-  assert.deepEqual(names(r.at(-1)), ["Noisy-le-Grand 1", "Neuilly 2", "Champs"]);
+  assert.deepEqual(r[0], ["c0t1-c1t1", "c0t2-c1t2"]);
+  assert.deepEqual(names(r[0]), ["Champs"]);
+  assert.deepEqual(names(r.at(-1)), ["Noisy-le-Grand 1", "Neuilly 1", "Neuilly 2"]);
+});
+
+test("4 et 5 clubs, 2 terrains : aucune équipe deux fois dans une rotation, tout est placé une fois", () => {
+  for (const [sizes, rotations] of [[[1, 1, 1, 1], 3], [[2, 1, 2, 1], 7], [[2, 2, 2, 2], 12], [[1, 1, 1, 1, 1], 5], [[2, 2, 2, 2, 2], 20]]) {
+    const teams = buildTeams(sizes.map((count, i) => ({ name: `Club ${i + 1}`, teams: count, color: "#00f" })));
+    for (const sameClub of [false, true]) {
+      const fx = generateFixtures(teams, { sameClub });
+      const { serie1, serie2 } = buildSeries(fx);
+      assert.deepEqual(serie1, serie2);
+      assertValidOnTwoPitches(serie1, fx);
+      if (!sameClub) assert.equal(scheduleRotations(serie1, fx, 2).length, rotations, String(sizes));
+    }
+  }
 });

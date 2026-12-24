@@ -51,21 +51,22 @@ export function buildTeams(clubs) {
 
 // Rang dans l'ordre de jeu.
 function rank({ x, y, mode }) {
-  if (x.club === y.club) return 4;
+  if (mode !== "full") return 4;
+  if (x.club === y.club) return 3;
   if (x.isFirst && y.isFirst) return 0;
-  if (mode !== "full") return 1;
-  if (!x.isFirst && !y.isFirst) return 2;
-  return 3;
+  return x.isFirst || y.isFirst ? 2 : 1;
 }
 
 // Ordre proposé, le même quel que soit le rang de saisie des clubs. Les clubs à deux équipes
 // passent avant les clubs à une équipe ; entre clubs de même taille, l'ordre de saisie compte.
 // Les rencontres suivent alors ces rangs (voir rank) :
 //   0. entre équipes 1 ;
-//   1. celles d'une seule mi-temps, contre les équipes 2 ;
-//   2. entre équipes 2 ;
-//   3. équipe 1 contre équipe 2 ;
-//   4. entre équipes d'un même club, si l'exception est cochée.
+//   1. entre équipes 2 ;
+//   2. équipe 1 contre équipe 2 ;
+//   3. entre équipes d'un même club, si l'exception est cochée ;
+//   4. celles d'une seule mi-temps, contre les équipes 2 : chacune termine sa série.
+// À 4 ou 5 clubs, aucune demie : le rang 4 reste vide, et l'ordre à rang égal évite qu'une équipe
+// joue deux fois de suite (voir spreadOut).
 export function generateFixtures(teams, { sameClub }) {
   const size = (club) => teams.filter((t) => t.club === club).length;
   const clubIndexes = [...new Set(teams.map((t) => t.club))];
@@ -99,12 +100,33 @@ export function generateFixtures(teams, { sameClub }) {
     (p, q) => rank(p) - rank(q) || place(p.x) - place(q.x) || place(p.y) - place(q.y) || p.y.num - q.y.num,
   );
 
-  return pairs.map(({ x, y, mode }) => {
+  const played = clubIndexes.length > 3 ? spreadOut(pairs) : pairs;
+  return played.map(({ x, y, mode }) => {
     // L'équipe unique d'un club est toujours « a ».
     const swap = size(y.club) === 1 && size(x.club) !== 1;
     const [a, b] = swap ? [y.id, x.id] : [x.id, y.id];
     return { id: `${a}-${b}`, a, b, mode };
   });
+}
+
+const haveCommonTeam = (p, q) => [p.x, p.y].some((team) => team === q.x || team === q.y);
+
+// Réordonne les rencontres de même rang pour qu'une équipe joue le moins possible deux fois de suite.
+// Parmi celles qui conviennent, la plus difficile à placer passe d'abord : celle qui a le moins de
+// rencontres sans équipe commune parmi celles qui restent.
+function spreadOut(pairs) {
+  const pending = [...pairs];
+  const ordered = [];
+  while (pending.length > 0) {
+    const sameRank = pending.filter((pair) => rank(pair) === rank(pending[0]));
+    const previous = ordered.at(-1);
+    const repeats = (pair) => (previous && haveCommonTeam(previous, pair) ? 1 : 0);
+    const companions = (pair) => sameRank.filter((other) => !haveCommonTeam(pair, other)).length;
+    const [next] = sameRank.sort((p, q) => repeats(p) - repeats(q) || companions(p) - companions(q));
+    ordered.push(next);
+    pending.splice(pending.indexOf(next), 1);
+  }
+  return ordered;
 }
 
 export function buildSeries(fixtures) {

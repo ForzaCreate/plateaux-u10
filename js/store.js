@@ -12,7 +12,9 @@ import {
   applyConfig,
   applyPending,
   applyToHalf,
+  clubMarks,
   explainRefusal,
+  hasClubConflict,
   isOrphan,
   isValidOp,
   isValidPlateau,
@@ -24,6 +26,7 @@ import { plateauName } from "./ui-helpers.js";
 const SDK = "https://www.gstatic.com/firebasejs/10.14.1";
 const MIRROR = "plateau:";
 const PENDING = "saisie:";
+const DELETED = "supprime:"; // plateau connu de ce téléphone, puis supprimé par l'organisateur
 const TIMEOUT = 10_000;
 const KNOWN_TIMEOUT = 2_000; // appareil déjà connu : son miroir est prêt, inutile de le faire attendre
 const RETRY_DELAY = 5_000;
@@ -36,7 +39,14 @@ const UNSENDABLE = "L’envoi a échoué plusieurs fois.";
 const REFUSED = "Le serveur a refusé cette saisie.";
 const NOT_FOUND = "Plateau introuvable.";
 const OWNER_ONLY = "Seul le créateur du plateau peut modifier la mise en place.";
+const DELETE_OWNER_ONLY = "Seul l’organisateur peut supprimer ce plateau.";
+const DAMAGED = "Les données de ce plateau sont abîmées : l’appli ne peut pas le supprimer.";
+const UNSENT = "Des saisies de ce plateau ne sont pas encore envoyées. Réessayez au retour du réseau.";
 const READ_ONLY = "Ce plateau, créé avant l’activation du partage, ne se modifie plus.";
+export const CLUBS_CHANGED = "Les clubs de ce plateau ont été changés ailleurs entre-temps. Rechargez la page, puis refaites vos changements.";
+const SIGN_IN_REFUSED = "Firebase refuse la connexion anonyme : activez la méthode « Anonyme » dans Authentication, puis rechargez.";
+// Réponses de Firebase quand la connexion anonyme, ou toute la partie Authentication, n'est pas activée.
+const SIGN_IN_CODES = ["auth/admin-restricted-operation", "auth/operation-not-allowed", "auth/configuration-not-found"];
 const OFFLINE = "Pas de connexion : réessayez dès que le réseau revient.";
 
 const watchers = new Map(); // id du plateau -> { callbacks: Set, detach }
@@ -46,10 +56,12 @@ const reloadListeners = new Set();
 const waiting = new Map(); // clé de saisie -> { resolve, reject }
 const unsaved = new Map(); // id du plateau -> dernière valeur du serveur, quand localStorage est plein
 const failures = new Map(); // clé de saisie -> nombre d'échecs qui ne viennent pas du réseau
+const deleting = new Set(); // plateaux que ce téléphone est en train de supprimer
 
 let uid = null;
 let remote = null; // fonctions de firebase-database et « db », une fois connecté
 let connected = false;
+let caughtUp = false; // les plateaux suivis sont à jour depuis la dernière connexion
 let sending = false;
 let retryTimer = null;
 let networkReturned = false; // le navigateur a retrouvé le réseau depuis le début du dernier essai
@@ -60,6 +72,9 @@ let lastTime = 0;
 
 // Erreur dont le message, en français, est fait pour être montré à l'utilisateur.
 export class StoreError extends Error {}
+
+// Le projet Firebase est mal réglé : le réseau n'y est pour rien, réessayer ne sert à rien.
+export class SignInRefused extends StoreError {}
 
 // Les autres erreurs (navigateur, SDK Firebase) sont en anglais : fallback les remplace.
 export const userMessage = (error, fallback) => (error instanceof StoreError ? error.message : fallback);
@@ -141,9 +156,11 @@ const keysOf = (prefix) => Object.keys(localStorage).filter((key) => key.startsW
 const readQueue = () =>
   keysOf(PENDING).map(readJson).filter(isValidOp).sort((p, q) => p.at - q.at);
 
+const pendingOps = (id) => readQueue().filter((op) => op.plateauId === id);
+
 function currentPlateau(id) {
   const plateau = readMirror(id);
-  return plateau && applyPending(plateau, readQueue().filter((op) => op.plateauId === id), uid);
+  return plateau && applyPending(plateau, pendingOps(id), uid);
 }
 
 function notify(id) {
@@ -159,11 +176,13 @@ export const isLocalLeftover = (plateau) =>
   Boolean(firebaseConfig && plateau) && plateau.owner === localStorage.getItem("uid-local");
 
 function saveMirror(id, plateau) {
-  if (!plateau && isLocalLeftover(readMirror(id))) return; // absent du serveur, mais pas perdu
+  if (!plateau) {
+    if (!isLocalLeftover(readMirror(id))) onMissing(id); // sinon : absent du serveur, mais pas perdu
+    return;
+  }
   unsaved.delete(id);
   try {
-    if (plateau) writeJson(MIRROR + id, plateau);
-    else localStorage.removeItem(MIRROR + id);
+    writeJson(MIRROR + id, plateau);
   } catch (error) {
     if (!firebaseConfig) throw error; // sans serveur, ce serait perdu : la saisie est annoncée comme refusée
     console.warn("Mémoire du téléphone pleine : plateau gardé jusqu'à la fermeture de la page.", error);
@@ -171,6 +190,40 @@ function saveMirror(id, plateau) {
   }
   notify(id);
 }
+
+// Le serveur n'a pas ce plateau. S'il est connu ici, c'est que l'organisateur l'a supprimé : personne
+// d'autre n'en a le droit. Ses saisies en attente ne partiront plus ; une seule annonce pour toutes.
+function onMissing(id) {
+  const ops = pendingOps(id);
+  if (rawMirror(id) || ops.length > 0) {
+    const plateau = readMirror(id);
+    removeDeleted(id);
+    if (ops.length > 0 && !deleting.has(id)) {
+      callAll(rejectionListeners, () => ({ plateauId: id, deletedPlateau: plateau && plateauName(plateau) }));
+    }
+  }
+  notify(id);
+}
+
+// Efface de ce téléphone un plateau supprimé et ses saisies en attente, et retient qu'il l'a été.
+function removeDeleted(id) {
+  try {
+    localStorage.setItem(DELETED + id, "1"); // avant le miroir : les autres onglets relisent dès son retrait
+  } catch (error) {
+    console.warn("Mémoire du téléphone pleine : ce plateau s'affichera comme introuvable.", error);
+  }
+  for (const op of pendingOps(id)) dequeue(op);
+  removeMirror(id);
+}
+
+function removeMirror(id) {
+  unsaved.delete(id);
+  localStorage.removeItem(MIRROR + id);
+}
+
+// Vrai si ce téléphone a connu ce plateau et sait qu'il a été supprimé. Un téléphone qui ne l'a jamais
+// ouvert ne peut pas distinguer un plateau supprimé d'un lien faux.
+export const isDeleted = (id) => localStorage.getItem(DELETED + id) !== null;
 
 // Un autre onglet de ce téléphone a écrit dans localStorage.
 function onStorage({ key }) {
@@ -199,6 +252,7 @@ export async function initStore() {
   } catch (error) {
     // Sans réseau, un appareil déjà connu continue sur son miroir ;
     // la connexion se fait en arrière-plan.
+    if (!uid && SIGN_IN_CODES.includes(error.code)) throw new SignInRefused(SIGN_IN_REFUSED, { cause: error });
     if (!uid) throw new StoreError("Connexion impossible : vérifiez le réseau puis rechargez la page.", { cause: error });
     keepConnecting(attempt);
   }
@@ -249,6 +303,7 @@ async function connect() {
   await new Promise((resolve) => {
     remote.onValue(remote.ref(remote.db, ".info/connected"), (snapshot) => {
       connected = snapshot.val() === true;
+      caughtUp = false;
       callAll(connectionListeners, () => connected);
       if (connected) {
         resolve();
@@ -281,7 +336,7 @@ export function watchPlateau(id, cb) {
 
   // Avec Firebase, un plateau absent du miroir existe peut-être : on attend le serveur.
   const known = currentPlateau(id);
-  if (known || !firebaseConfig || isUnreadable(id)) cb(known);
+  if (known || !firebaseConfig || isUnreadable(id) || isDeleted(id)) cb(known);
 
   return () => {
     callbacks.delete(cb);
@@ -305,11 +360,18 @@ function attach(id) {
 }
 
 // Plateaux ouverts sur ce téléphone, du plus récent au plus ancien. Un plateau illisible est passé.
+// canDelete : supprimable avec ses scores (voir deletePlateau) ; les autres se retirent de la liste.
 export function myPlateaux() {
   return keysOf(MIRROR)
     .map((key) => readMirror(key.slice(MIRROR.length)))
     .filter(Boolean)
-    .map((plateau) => ({ id: plateau.id, label: plateauName(plateau), createdAt: plateau.createdAt, leftover: isLocalLeftover(plateau) }))
+    .map((plateau) => ({
+      id: plateau.id,
+      label: plateauName(plateau),
+      createdAt: plateau.createdAt,
+      leftover: isLocalLeftover(plateau),
+      canDelete: canDelete(plateau),
+    }))
     .sort((p, q) => q.createdAt - p.createdAt);
 }
 
@@ -328,6 +390,7 @@ export async function saveConfig(id, config) {
     const plateau = readMirror(id);
     if (!plateau) throw new StoreError(NOT_FOUND);
     if (plateau.owner !== uid) throw new StoreError(OWNER_ONLY);
+    if (hasClubConflict(plateau, config)) throw new StoreError(CLUBS_CHANGED);
     saveMirror(id, applyConfig(plateau, config));
     return;
   }
@@ -338,13 +401,62 @@ export async function saveConfig(id, config) {
       if (!plateau) throw new StoreError(NOT_FOUND);
       if (plateau.owner !== uid) throw new StoreError(OWNER_ONLY);
       // Sur tout le plateau : un score saisi au même moment n'est pas écrasé.
+      let conflict = false;
       await remote.runTransaction(
         plateauRef(id),
-        (current) => current && plain(applyConfig(normalizePlateau(current), config)),
+        (raw) => {
+          const current = normalizePlateau(raw);
+          conflict = Boolean(current) && hasClubConflict(current, config);
+          if (conflict) return undefined; // abandonne : une erreur levée ici serait perdue par le SDK
+          return current && plain(applyConfig(current, config));
+        },
         { applyLocally: false },
       );
+      if (conflict) throw new StoreError(CLUBS_CHANGED);
     }),
   );
+}
+
+// --- Suppression ---
+
+export const canDelete = (plateau) => plateau.owner === uid || isLocalLeftover(plateau);
+
+// Supprime le plateau et ses scores, pour tout le monde. Un plateau qui n'existe que sur ce téléphone
+// (mode local, ou créé avant l'activation de Firebase) s'efface sans réseau.
+export async function deletePlateau(id) {
+  if (isUnreadable(id)) throw new StoreError(DAMAGED);
+  const known = readMirror(id);
+  if (known && !canDelete(known)) throw new StoreError(DELETE_OWNER_ONLY);
+  if (!firebaseConfig || isLocalLeftover(known)) {
+    removeDeleted(id);
+    notify(id);
+    return;
+  }
+  if (!connected) throw new StoreError(OFFLINE);
+  deleting.add(id);
+  try {
+    await withTimeout(
+      withLoadedPlateau(id, async (plateau) => {
+        if (isUnreadable(id)) throw new StoreError(DAMAGED);
+        if (!plateau) return; // déjà supprimé
+        if (plateau.owner !== uid) throw new StoreError(DELETE_OWNER_ONLY);
+        // Une transaction plutôt qu'un simple effacement : après une coupure, le SDK renverrait plus tard
+        // un effacement que l'utilisateur a vu échouer.
+        await remote.runTransaction(plateauRef(id), () => null, { applyLocally: false });
+        saveMirror(id, null);
+      }),
+    );
+  } finally {
+    deleting.delete(id);
+  }
+}
+
+// Retire un plateau de la liste de ce téléphone ; rien ne change pour les autres, et son lien le
+// fait revenir. Une saisie pas encore envoyée l'interdit : son envoi remettrait le plateau dans la liste.
+export function forgetPlateau(id) {
+  if (pendingOps(id).length > 0) throw new StoreError(UNSENT);
+  removeMirror(id);
+  notify(id);
 }
 
 // Appelle fn une fois le plateau chargé, et garde le miroir à jour pendant ce temps.
@@ -382,7 +494,7 @@ async function submit(id, input) {
   const plateau = currentPlateau(id);
   if (!plateau) throw new StoreError(NOT_FOUND);
   if (isLocalLeftover(plateau)) throw new StoreError(READ_ONLY); // jamais dans la file du serveur
-  const op = { ...input, key: randomId(), plateauId: id, at: nextTime() };
+  const op = { ...input, key: randomId(), plateauId: id, at: nextTime(), ...clubMarks(plateau) };
   if (!isValidOp(op)) throw new StoreError(INVALID);
   const refusal = explainRefusal(plateau, op, uid);
   if (refusal) throw new StoreError(refusal.reason);
@@ -409,8 +521,8 @@ export function onRejected(cb) {
 
 function announceRejection(op, refusal) {
   const plateau = readMirror(op.plateauId);
-  const { fixtureId } = (plateau && locateOp(plateau, op)) ?? op;
-  callAll(rejectionListeners, () => ({ plateauId: op.plateauId, fixtureId, half: op.half, ...refusal }));
+  const { fixtureId, clubs, keys } = (plateau && locateOp(plateau, op)) ?? op;
+  callAll(rejectionListeners, () => ({ plateauId: op.plateauId, fixtureId, clubs, keys, half: op.half, ...refusal }));
 }
 
 function settle(key, error) {
@@ -441,11 +553,16 @@ function removeInvalidOps() {
   }
 }
 
-// Retire une saisie de la file ; refusal : pourquoi elle n'est pas enregistrée.
-function leaveQueue(op, refusal) {
+function dequeue(op, error) {
   localStorage.removeItem(PENDING + op.key);
   failures.delete(op.key);
-  settle(op.key, refusal && new StoreError(refusal.reason));
+  settle(op.key, error);
+}
+
+// Retire une saisie de la file ; refusal : pourquoi elle n'est pas enregistrée.
+function leaveQueue(op, refusal) {
+  if (localStorage.getItem(PENDING + op.key) === null) return; // partie avec son plateau (voir onMissing)
+  dequeue(op, refusal && new StoreError(refusal.reason));
   notify(op.plateauId);
   if (refusal) announceRejection(op, refusal);
 }
@@ -456,6 +573,23 @@ function keepAfterFailure(op, error) {
   if (!connected || error instanceof StoreError) return true; // StoreError : délai dépassé
   failures.set(op.key, (failures.get(op.key) ?? 0) + 1);
   return failures.get(op.key) < MAX_FAILURES;
+}
+
+// Juste après une coupure, le miroir date encore d'avant : une saisie partirait à la place d'un club
+// retiré entre-temps, prise par un autre. À la reconnexion, le SDK redemande d'abord les plateaux suivis,
+// et le serveur répond dans l'ordre : quand il a répondu à une lecture de plus, le miroir est à jour.
+// Le plateau « - » n'existe pas ; toute personne connectée peut le constater.
+async function catchUp() {
+  if (caughtUp) return;
+  let detach;
+  try {
+    await new Promise((resolve, reject) => {
+      detach = remote.onValue(plateauRef("-"), resolve, reject);
+    });
+    caughtUp = true;
+  } finally {
+    detach?.();
+  }
 }
 
 // Envoie les saisies une par une, dans l'ordre.
@@ -469,6 +603,7 @@ async function sendQueue() {
       const [op] = readQueue();
       if (!op) break;
       try {
+        await withTimeout(catchUp());
         const saved = await withTimeout(send(op));
         // Le miroir vient d'être mis à jour par le serveur : il donne le motif du refus.
         const refusal = saved ? null : (explainRefusal(readMirror(op.plateauId), op, uid) ?? { reason: REFUSED });

@@ -69,12 +69,15 @@ export async function runTransaction(path, update, { applyLocally }) {
   }
 }`;
 
-const authSdk = (uid) => `
+// signInError : code avec lequel Firebase refuse la connexion anonyme.
+const authSdk = (uid, signInError) => `
 export const getAuth = () => ({
   authStateReady: async () => {},
   get currentUser() { const uid = localStorage.getItem("fake-uid"); return uid && { uid }; },
 });
-export const signInAnonymously = async () => { localStorage.setItem("fake-uid", "${uid}"); return { user: { uid: "${uid}" } }; };`;
+export const signInAnonymously = async () => {
+  if (${JSON.stringify(signInError)}) throw Object.assign(new Error("Firebase: Error"), { code: ${JSON.stringify(signInError)} });
+  localStorage.setItem("fake-uid", "${uid}"); return { user: { uid: "${uid}" } }; };`;
 
 export function createFakeFirebase(browser) {
   const pages = new Set();
@@ -109,7 +112,7 @@ export function createFakeFirebase(browser) {
   async function phone(name, options = {}) {
     // Sans service worker : Playwright n'intercepterait pas ce qu'il sert.
     const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 390, height: 844 }, ...options });
-    const device = { context, sdkDown: false, sdkSilent: false, open };
+    const device = { context, sdkDown: false, sdkSilent: false, signInError: null, open };
     await context.exposeFunction("__read", (path, uid) =>
       canRead(firebase.db, path, uid) ? { value: firebase.get(path) } : { denied: true },
     );
@@ -121,7 +124,7 @@ export function createFakeFirebase(browser) {
       if (device.sdkDown) return route.abort();
       if (device.sdkSilent) return; // réseau trop faible : aucune réponse
       const url = route.request().url();
-      const body = url.includes("-app") ? "export const initializeApp = (config) => config;" : url.includes("-auth") ? authSdk(`u-${name}`) : DATABASE_SDK;
+      const body = url.includes("-app") ? "export const initializeApp = (config) => config;" : url.includes("-auth") ? authSdk(`u-${name}`, device.signInError) : DATABASE_SDK;
       return route.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body });
     });
     async function open() {

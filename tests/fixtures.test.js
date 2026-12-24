@@ -13,19 +13,20 @@ test("2+2+1 suit l'ordre donné par l’organisateur", () => {
   const fx = generateFixtures(buildTeams(clubs(2, 2, 1)), { sameClub: false });
   assert.deepEqual(ids(fx), [
     "c0t1-c1t1:full", "c2t1-c0t1:full", "c2t1-c1t1:full",
-    "c2t1-c0t2:half1", "c2t1-c1t2:half2",
     "c0t2-c1t2:full", "c0t2-c1t1:full", "c0t1-c1t2:full",
+    "c2t1-c0t2:half1", "c2t1-c1t2:half2",
   ]);
   const s = buildSeries(fx);
   assert.equal(s.serie1.length, 7);
-  assert.equal(s.serie1[3], "c2t1-c0t2");
-  assert.equal(s.serie2[3], "c2t1-c1t2");
-  assert.deepEqual(s.serie1.filter((_, i) => i !== 3), s.serie2.filter((_, i) => i !== 3));
+  assert.equal(s.serie1.at(-1), "c2t1-c0t2");
+  assert.equal(s.serie2.at(-1), "c2t1-c1t2");
+  assert.deepEqual(s.serie1.slice(0, -1), s.serie2.slice(0, -1));
 });
 
 // Ordre attendu, écrit avec les noms : D1 et D2 ont deux équipes, S une seule.
-const REFERENCE = ["D11-D21:full", "S1-D11:full", "S1-D21:full", "S1-D12:half1", "S1-D22:half2", "D12-D22:full", "D12-D21:full", "D11-D22:full"];
+const REFERENCE = ["D11-D21:full", "S1-D11:full", "S1-D21:full", "D12-D22:full", "D12-D21:full", "D11-D22:full"];
 const SAME_CLUB = ["D11-D12:full", "D21-D22:full"];
+const HALVES = ["S1-D12:half1", "S1-D22:half2"]; // toujours en dernier
 
 for (const [label, sizes, names] of [
   ["Champs saisi en club 2", [2, 1, 2], { D1: "c0", S: "c1", D2: "c2" }],
@@ -35,8 +36,8 @@ for (const [label, sizes, names] of [
   test(`2+2+1 : même ordre quel que soit le rang du club à une équipe (${label})`, () => {
     const expected = (list) => list.map((text) => text.replace(/(D1|D2|S)([12])/g, (_, club, num) => `${names[club]}t${num}`));
     const teams = buildTeams(clubs(...sizes));
-    assert.deepEqual(ids(generateFixtures(teams, { sameClub: false })), expected(REFERENCE));
-    assert.deepEqual(ids(generateFixtures(teams, { sameClub: true })), expected([...REFERENCE, ...SAME_CLUB]));
+    assert.deepEqual(ids(generateFixtures(teams, { sameClub: false })), expected([...REFERENCE, ...HALVES]));
+    assert.deepEqual(ids(generateFixtures(teams, { sameClub: true })), expected([...REFERENCE, ...SAME_CLUB, ...HALVES]));
   });
 }
 
@@ -68,6 +69,71 @@ test("2+2+2 : 12 matchs complets, jamais deux équipes du même club", () => {
   const fx = generateFixtures(t, { sameClub: false });
   assert.equal(fx.length, 12);
   assert.ok(fx.every((f) => f.a.slice(0, 2) !== f.b.slice(0, 2)));
+});
+
+// --- 4 et 5 clubs ---
+
+const squad = (sizes) => buildTeams(sizes.map((teams, i) => ({ name: `Club ${i + 1}`, teams, color: PALETTE[i] })));
+// 1 ou 2 équipes pour chacun des 4 ou 5 clubs : toutes les combinaisons, dans tous les ordres de saisie.
+const SIZES = [4, 5].flatMap((count) =>
+  Array.from({ length: 2 ** count }, (_, bits) => Array.from({ length: count }, (_, i) => ((bits >> i) & 1) + 1)),
+);
+const shared = (f, g) => [f.a, f.b].some((id) => id === g.a || id === g.b);
+const inARow = (fx) => fx.slice(1).filter((f, i) => shared(f, fx[i])).length;
+
+test("4 et 5 clubs : nombre de rencontres, avec et sans l'exception", () => {
+  for (const [sizes, without, withSame] of [
+    [[1, 1, 1, 1], 6, 6],
+    [[2, 1, 2, 1], 13, 15],
+    [[2, 2, 2, 2], 24, 28],
+    [[1, 1, 1, 1, 1], 10, 10],
+    [[2, 2, 2, 2, 2], 40, 45],
+  ]) {
+    assert.equal(generateFixtures(squad(sizes), { sameClub: false }).length, without, String(sizes));
+    assert.equal(generateFixtures(squad(sizes), { sameClub: true }).length, withSame, String(sizes));
+  }
+});
+
+test("4 et 5 clubs : chaque paire permise une seule fois, en match complet, dans l'ordre annoncé", () => {
+  const rank = ({ a, b }) => {
+    if (a.slice(0, 2) === b.slice(0, 2)) return 3;
+    const firsts = [a, b].filter((id) => id.endsWith("t1")).length;
+    return { 2: 0, 0: 1, 1: 2 }[firsts];
+  };
+  for (const sizes of SIZES) {
+    const teams = squad(sizes);
+    for (const sameClub of [false, true]) {
+      const label = `${sizes} ${sameClub}`;
+      const fx = generateFixtures(teams, { sameClub });
+      const wanted = teams.flatMap((x, i) =>
+        teams.slice(i + 1).filter((y) => sameClub || x.club !== y.club).map((y) => [x.id, y.id].sort().join("-")),
+      );
+      assert.deepEqual(fx.map(({ a, b }) => [a, b].sort().join("-")).sort(), wanted.sort(), label);
+      assert.ok(fx.every(({ id, a, b, mode }) => mode === "full" && id === `${a}-${b}`), label);
+      const ranks = fx.map(rank);
+      assert.deepEqual(ranks, [...ranks].sort(), label);
+    }
+  }
+});
+
+test("4 et 5 clubs : une équipe joue deux rencontres de suite le moins souvent possible", () => {
+  // Minimum possible en respectant les rangs : à quatre équipes, chaque rencontre n'a qu'une rencontre
+  // sans équipe commune ; à trois, aucune ; à cinq, un ordre sans aucune suite existe.
+  for (const [sizes, least] of [
+    [[1, 1, 1, 1], 2],
+    [[2, 1, 1, 1], 4],
+    [[2, 2, 1, 1], 3],
+    [[2, 2, 2, 1], 4],
+    [[2, 2, 2, 2], 4],
+    [[1, 1, 1, 1, 1], 0],
+    [[2, 1, 1, 1, 1], 3],
+    [[2, 2, 1, 1, 1], 1],
+    [[2, 2, 2, 1, 1], 2],
+    [[2, 2, 2, 2, 1], 2],
+    [[2, 2, 2, 2, 2], 0],
+  ]) {
+    assert.equal(inARow(generateFixtures(squad(sizes), { sameClub: false })), least, String(sizes));
+  }
 });
 
 test("noms : club à une équipe sans numéro", () => {

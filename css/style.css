@@ -292,6 +292,10 @@ main:focus {
   border-top: 1px solid var(--line);
 }
 
+.menu-items .menu-danger {
+  color: var(--danger);
+}
+
 /* Connexion et saisies refusées */
 
 /* Dans l'en-tête, à gauche du menu : il apparaît sans décaler les boutons + et −,
@@ -328,6 +332,14 @@ main:focus {
 
 body:has(.scoring) .toasts {
   position: absolute;
+}
+
+/* Plateau supprimé : le message des saisies perdues arrive avec l'écran. Il prend sa place au-dessus
+   du titre au lieu de le couvrir. */
+body:has(.deleted) .toasts:has(.toast) {
+  position: static;
+  width: calc(100% - 16px);
+  margin-top: 8px;
 }
 
 .toast ~ .toast {
@@ -438,9 +450,30 @@ body:has(.scoring) .toasts {
   color: var(--ink);
 }
 
+.button-danger {
+  background: var(--danger);
+  color: var(--white);
+}
+
+.button-danger:active {
+  background: #8c1d17;
+}
+
 .button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Option secondaire : un lien, avec la même zone à toucher qu'un bouton. */
+.text-button {
+  justify-self: start;
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Choix exclusif */
@@ -616,11 +649,16 @@ body:has(.scoring) .toasts {
   margin-top: 8px;
 }
 
+.plateau-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  border-bottom: 1px solid var(--line);
+}
+
 .plateau-link {
   display: block;
   min-height: 72px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 14px 12px 14px 0;
   color: inherit;
   text-decoration: none;
 }
@@ -634,6 +672,28 @@ body:has(.scoring) .toasts {
 .plateau-link span {
   color: var(--ink-soft);
   font-size: 0.9375rem;
+}
+
+/* Séparé du plateau par un trait : on ne le touche pas en voulant l'ouvrir. */
+.plateau-remove {
+  position: relative;
+  margin-block: 8px;
+  min-height: var(--touch);
+  padding: 4px 0 4px 12px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.plateau-remove[data-action="deletePlateau"] {
+  color: var(--danger);
 }
 
 h2 + .hint {
@@ -708,6 +768,11 @@ h2 + .hint {
     linear-gradient(to top right, transparent calc(50% - 2px), var(--ink-soft) calc(50% - 2px) calc(50% + 2px), transparent calc(50% + 2px)),
     radial-gradient(circle, var(--team) 12px, transparent 13px);
   cursor: default;
+}
+
+/* Près du dernier club, pas à mi-chemin de la section suivante. */
+#add-club {
+  margin-top: -20px;
 }
 
 /* Aperçu des rotations */

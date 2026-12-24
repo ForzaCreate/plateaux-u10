@@ -111,3 +111,30 @@ export async function shareContent(content) {
     if (error.name !== "AbortError") console.warn("Partage impossible.", error); // AbortError : partage annulé
   }
 }
+
+// --- Confirmation ---
+
+const dialog = document.querySelector("#dialog");
+
+const READ_DELAY = 500; // la seconde touche d'un double appui ne doit pas répondre à la question
+
+// Résolue à true si l'utilisateur confirme. danger : ce qui est confirmé ne se rattrape pas.
+export function confirmDialog({ title, body, confirm, danger = false }) {
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2 id="dialog-title">${title}</h2>
+      ${body}
+      <button class="button ${danger ? "button-danger" : "button-primary"}" value="confirm">${confirm}</button>
+      <button class="button button-quiet" value="cancel" autofocus>Annuler</button>
+    </form>`;
+  dialog.returnValue = "";
+  dialog.showModal();
+  const openedAt = performance.now();
+  // timeStamp : l'heure de la touche elle-même, même si la page tarde à la traiter.
+  dialog.firstElementChild.addEventListener("click", (event) => {
+    if (event.timeStamp - openedAt < READ_DELAY) event.preventDefault();
+  });
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+  });
+}
