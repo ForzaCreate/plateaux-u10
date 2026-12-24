@@ -37,7 +37,7 @@ test("chargée une fois, l'appli se rouvre et fonctionne sans réseau", async ()
   await page.reload();
   await page.waitForSelector(".counters");
   assert.equal(await page.locator(".score").first().innerText(), "1");
-  assert.ok(await page.evaluate(() => document.fonts.ready.then(() => document.fonts.check("800 20px 'Barlow Condensed'"))));
+  assert.ok(await page.evaluate(() => document.fonts.ready.then(() => document.fonts.check("800 20px Archivo"))));
   await page.waitForTimeout(700);
   await page.click("#back >> nth=0");
   await page.waitForTimeout(700);

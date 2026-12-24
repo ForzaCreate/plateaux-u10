@@ -35,6 +35,7 @@ import {
   sameFixtures,
   setFixtureChoice,
   standingRanks,
+  teamForm,
   durationText,
   estimateDuration,
   formatDuration,
@@ -471,6 +472,19 @@ test("fileName : aucun caractère interdit dans un nom de fichier", () => {
 test("deletedMessage : nomme le plateau supprimé, s'il est encore connu", () => {
   assert.match(deletedMessage("Plateau du 24/12/2026 – Noisy-le-Grand"), /^Plateau du 24\/12\/2026 – Noisy-le-Grand a été supprimé par l’organisateur : /);
   assert.match(deletedMessage(null), /^Un plateau a été supprimé par l’organisateur : /);
+});
+
+test("teamForm : issues dans l'ordre des matchs, seulement ceux que compte chaque classement", () => {
+  const plateau = savedPlateau([2, 2, 1], undefined, {
+    "c0t1-c1t1": { h1: validated(2, 1), h2: validated(1, 1) },
+    "c0t2-c1t2": { h1: validated(1, 2), h2: validated(0, 0) },
+    "c2t1-c0t1": { h1: validated(1, 0), h2: { a: 4, b: 0, done: false } }, // pas encore terminé
+    "c0t1-c1t2": { h1: validated(0, 1), h2: validated(1, 1) },
+    "c2t1-c0t2": { h1: validated(0, 0) },
+  });
+  const form = (scope) => Object.fromEntries(teamForm(plateau, scope));
+  assert.deepEqual(form("firsts"), { c0t1: ["won"], c0t2: [], c1t1: ["lost"], c1t2: [], c2t1: [] });
+  assert.deepEqual(form("all"), { c0t1: ["won", "lost"], c0t2: ["lost", "drawn"], c1t1: ["lost"], c1t2: ["won", "won"], c2t1: ["drawn"] });
 });
 
 test("recapText : plateau en cours, deux classements", () => {

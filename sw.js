@@ -5,7 +5,7 @@
 // visite suivante, efface l'ancienne et la page propose de recharger. Après une modification à la
 // main, sans Node, mettre n'importe quelle autre valeur suffit.
 
-const VERSION = "ec8a4389caaa";
+const VERSION = "575671cf1121";
 
 const PREFIX = "plateaux-u10-";
 const CACHE = PREFIX + VERSION;
@@ -31,14 +31,8 @@ const SHELL = [
   "js/screens/saisie.js",
   "js/screens/setup.js",
   "js/vendor/qrcode-generator.js",
-  "assets/fonts/barlow-condensed-latin-700.woff2",
-  "assets/fonts/barlow-condensed-latin-800.woff2",
-  "assets/fonts/barlow-condensed-latin-ext-700.woff2",
-  "assets/fonts/barlow-condensed-latin-ext-800.woff2",
-  "assets/fonts/inter-latin-400.woff2",
-  "assets/fonts/inter-latin-600.woff2",
-  "assets/fonts/inter-latin-ext-400.woff2",
-  "assets/fonts/inter-latin-ext-600.woff2",
+  "assets/fonts/archivo-latin.woff2",
+  "assets/fonts/archivo-latin-ext.woff2",
   "assets/icons/apple-touch-icon.png",
   "assets/icons/favicon.png",
   "assets/icons/icon-192.png",

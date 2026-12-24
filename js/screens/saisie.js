@@ -53,11 +53,17 @@ export function renderScoring(plateau) {
         </div>
         ${stateTag(half)}
       </div>
-      <div class="counters">${renderCounter(a, "a", half, readOnly)}${renderCounter(b, "b", half, readOnly)}</div>
-      ${half ? `<p class="hint author">Saisi par ${esc(half.by)} à ${formatTime(half.at)}${half.done ? ` · Validée par ${esc(half.doneBy)}` : ""}</p>` : ""}
+      <div class="counters" ${readOnly || half?.done ? "data-locked" : ""}>${renderCounter(a, "a", half, readOnly)}${renderCounter(b, "b", half, readOnly)}</div>
+      ${renderAuthor(half)}
       <div class="actionbar">${readOnly ? `<p>Plateau en lecture seule.</p>${backLink("button button-primary", "Retour aux matchs")}` : renderScoringActions(half, owner)}</div>
     </section>`;
 }
+
+// La ligne garde sa place avant le premier essai : en apparaissant, elle déplacerait les touches sous le doigt.
+const renderAuthor = (half) =>
+  `<p class="hint author" ${half?.done ? "data-done" : ""}>${
+    half ? `Saisi par ${esc(half.by)} à ${formatTime(half.at)}${half.done ? ` · Validée par ${esc(half.doneBy)}` : ""}` : "&nbsp;"
+  }</p>`;
 
 function renderCounter(team, side, half, readOnly) {
   const locked = readOnly || half?.done;
@@ -69,7 +75,7 @@ function renderCounter(team, side, half, readOnly) {
     <div class="counter" style="${teamStyle(team.color)}" role="group" aria-label="${esc(team.name)}">
       <h2>${teamBar(team)}</h2>
       ${button(-1, "−", "Retirer un essai", locked || score === 0)}
-      <output class="score">${esc(score)}</output>
+      <output class="score" ${score > 9 ? "data-wide" : ""}>${esc(score)}</output>
       ${button(1, "+", "Ajouter un essai", locked || score >= SCORE_MAX)}
     </div>`;
 }

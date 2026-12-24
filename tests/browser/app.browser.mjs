@@ -77,6 +77,19 @@ async function assertColumns(page) {
   }
 }
 
+// Noms coupés par « … », même d'une fraction de pixel, que scrollWidth arrondit.
+const cutNames = (page) =>
+  page.locator(".team-name").evaluateAll((all) =>
+    all
+      .filter((name) => name.offsetParent)
+      .filter((name) => {
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        return range.getBoundingClientRect().width > name.getBoundingClientRect().width + 0.02;
+      })
+      .map((name) => name.textContent),
+  );
+
 const pause = (page) => page.waitForTimeout(TAP_GUARD);
 // Répond à une confirmation, une fois passé le délai pendant lequel elle ignore les touches.
 async function answer(page, value) {
@@ -167,7 +180,7 @@ for (const viewport of SIZES) {
     assert.deepEqual(await rowsOf(page, "[data-scope=firsts] tbody tr"), [
       "1 Noisy-le-Grand 1 3 1 1 0 0 3 2 +1",
       "2 Neuilly 1 0 1 0 0 1 2 3 −1",
-      "– Champs 0 0 0 0 0 0 0 0",
+      "– Champs 0 0 0 0 0 0 0 0 –",
     ]);
     assert.match((await rowsOf(page, "[data-scope=all] tbody tr"))[1], /^2 (Champs|Noisy-le-Grand 2) 1,00/); // le nul validé 0-0
     await assertColumns(page);
@@ -240,7 +253,7 @@ for (const [name, options, expected] of [
   ["termine-1-1-1", { teams: [1, 1, 1], terrains: 1, finished: true }, { scopes: ["firsts"], matches: 3, pages: 1 }],
   ["termine-2-2-2-noms-longs", { teams: [2, 2, 2], finished: true, names: ["Rugby Club de Champs-sur-Marne", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"] }, { scopes: ["firsts", "all"], matches: 15, pages: 2 }],
   ["en-cours-2-1-2-1", { teams: [2, 1, 2, 1], names: ["Neuilly", "Champs", "Torcy"] }, { scopes: ["firsts", "all"], matches: 13, pages: 2 }],
-  ["termine-2-2-2-2-2", { teams: [2, 2, 2, 2, 2], finished: true, names: ["Neuilly", "Champs", "Torcy", "Meaux"] }, { scopes: ["firsts", "all"], matches: 45, pages: 4 }],
+  ["termine-2-2-2-2-2", { teams: [2, 2, 2, 2, 2], finished: true, names: ["Neuilly", "Champs", "Torcy", "Meaux"] }, { scopes: ["firsts", "all"], matches: 45, pages: 3 }],
 ]) {
   test(`impression : nom, classements et tous les matchs, ${name}`, async () => {
     const page = await newPhone({ viewport: SIZES[0] });
@@ -271,8 +284,11 @@ for (const [name, options, expected] of [
     assert.equal(await page.locator(".sheet:visible").count(), expected.matches);
     assert.deepEqual(inOrder, Array.from({ length: expected.matches }, (_, index) => `Match ${index + 1}`));
     assert.equal(await page.locator(".pending[data-state=live]:visible").count(), options.finished ? 0 : 1);
+    const totals = await page.locator(".sheet .total:visible").count();
+    if (options.finished) assert.equal(totals, expected.matches);
+    else assert.equal(totals + (await page.locator(".sheet .pending:visible").count()), expected.matches, "pas de total sans toutes les mi-temps");
     if (expected.scopes.length > 1) {
-      assert.equal(await page.locator(".print-only .rules ul").evaluate((list) => getComputedStyle(list).borderLeftColor), "rgb(153, 153, 153)");
+      assert.equal(await page.locator(".print-only .rules ul").evaluate((list) => getComputedStyle(list).color), "rgb(0, 0, 0)");
     }
     assert.equal(await page.locator(".topbar:visible, .tabs:visible, .save:visible, .toast:visible").count(), 0);
     const pdf = await page.pdf({ preferCSSPageSize: true, ...(process.env.SHOTS && { path: `${process.env.SHOTS}${name}.pdf` }) });
@@ -765,7 +781,7 @@ for (const viewport of [SIZES[1], { width: 390, height: 664 }]) {
     await createPlateau(page);
     const id = idOf(page);
     await goHome(page);
-    await page.addStyleTag({ content: "main { padding-bottom: 900px }" }); // de quoi faire défiler
+    await page.addStyleTag({ content: "main { padding-block: 900px }" }); // de quoi faire défiler dans les deux sens
     // La position du bouton rouge, puis la ligne amenée juste en dessous du doigt.
     await page.tap(".plateau-remove");
     const { y, height } = await page.locator("#dialog [value=confirm]").boundingBox();
@@ -1068,12 +1084,18 @@ for (const viewport of SIZES) {
       await assertColumns(page);
       assert.deepEqual(await page.locator("table tbody").evaluateAll((all) => all.map((body) => body.rows.length)), rows);
       const headings = await rowsOf(page, "thead tr");
-      assert.deepEqual(headings, ["Rang Équipe Pts J G N P E+ E− Diff", "Rang Équipe Moy. Pts J G N P E+ E− Diff"]);
+      assert.deepEqual(headings, ["Rang Équipe Pts J G N P E+ E− Diff Forme", "Rang Équipe Moy. Pts J G N P E+ E− Diff"]);
       // Le numéro d'équipe reste lisible, même quand le nom du club est coupé.
       const hidden = await page.locator(".standing-team").evaluateAll((all) => all.filter((team) => team.scrollWidth > team.clientWidth).length);
       assert.equal(hidden, 0);
-      const cut = await page.locator(".team-name").evaluateAll((all) => all.filter((club) => club.scrollWidth > club.clientWidth).map((club) => club.textContent));
+      const cut = await cutNames(page);
       assert.ok(!cut.includes("Noisy-le-Grand"), "« Noisy-le-Grand 2 » en entier");
+      // Forme : une pastille par match joué, dite aussi en toutes lettres.
+      for (const row of await page.locator("[data-scope=firsts] tbody tr").all()) {
+        const played = Number(await row.locator("td").nth(2).innerText());
+        assert.equal(await row.locator(".dot").count(), played);
+        if (played > 0) assert.equal((await row.locator(".form").getAttribute("aria-label")).split(", ").length, played);
+      }
       await shot(page, `classement-${name}-${size}`, true);
       await page.context().close();
     });
@@ -1264,6 +1286,275 @@ test("nom de l'appli : « Plateau EDR »", async () => {
   assert.match(await textOf(page, ".hero h1"), /^Plateau EDR$/i);
   const manifest = await page.evaluate(async () => (await fetch("manifest.webmanifest")).json());
   assert.deepEqual([manifest.name, manifest.short_name], ["Plateau EDR – RC Noisy-le-Grand", "Plateau EDR"]);
+});
+
+// --- Nouveau style : ce que l'œil ne vérifie pas ---
+
+test("résultats : chaque match se dit en une phrase, sans total avant la fin", async () => {
+  const page = await newPhone({ viewport: SIZES[0] });
+  await openSavedPlateau(page, { teams: [2, 2, 1] });
+  assert.equal(await page.locator(".sheets").getAttribute("role"), "list");
+  const spoken = await page.locator(".sheet > .visually-hidden").allTextContents();
+  assert.equal(spoken.length, 8);
+  const total = await page.locator(".sheet").first().locator(".total").innerText();
+  const [a, b] = total.split(" – ");
+  const tries = (count) => `${count} essais?`;
+  assert.match(spoken[0], new RegExp(`^Match 1, terminé : Noisy-le-Grand 1, ${tries(a)} ; Neuilly 1, ${tries(b)}\\. 1re mi-temps : \\d à \\d\\. 2e mi-temps : \\d à \\d\\.$`));
+  const live = spoken.filter((text) => text.includes(", en cours : "));
+  assert.equal(live.length, 1);
+  assert.match(live[0], / contre .*2e mi-temps : \d à \d, en cours\.$/);
+  assert.doesNotMatch(live[0], /essai/);
+  assert.match(spoken.at(-1), /^Match 8, à jouer : .* contre .* mi-temps : à jouer\.$/);
+  // La version visuelle n'est pas lue une seconde fois ; la note sur le classement, si.
+  assert.equal(await page.locator(".sheet > :is(.sheet-number, .sheet-line, .sheet-halves):not([aria-hidden=true])").count(), 0);
+  assert.equal(await page.locator(".sheet-notes[aria-hidden]").count(), 0);
+  await page.context().close();
+});
+
+test("confirmation : focus sur « Annuler », Échap ferme sans rien effacer, première demi-seconde ignorée", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await createPlateau(page);
+  await goHome(page);
+  await page.click(".plateau-remove");
+  assert.equal(await page.evaluate(() => document.activeElement.value), "cancel");
+  await page.locator("#dialog [value=confirm]").evaluate((button) => button.click()); // aussitôt : ignoré
+  assert.equal(await page.locator("#dialog[open]").count(), 1);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#dialog[open]").count(), 0);
+  await pause(page);
+  assert.equal(await page.locator(".plateau-link").count(), 1);
+  await page.context().close();
+});
+
+// Encoche et barre d'accueil de l'iPhone, simulées par Chromium.
+for (const [name, viewport, insets] of [
+  ["debout", { width: 390, height: 844 }, { top: 47, bottom: 34, left: 0, right: 0 }],
+  ["couché", { width: 844, height: 390 }, { top: 0, bottom: 21, left: 47, right: 47 }],
+]) {
+  test(`zones sûres de l'iPhone, ${name} : rien à toucher sous l'encoche ni sous la barre d'accueil`, async () => {
+    const page = await newPhone({ viewport });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
+    // fixed : seulement ce qui reste collé en bas ; le reste défile.
+    const assertSafe = async (label, fixed) => {
+      const outside = await page.evaluate(({ fixed, insets }) => {
+        const inBar = (control) => control.closest(fixed);
+        return [...document.querySelectorAll("button, a, summary, input, select")]
+          .filter((control) => control.offsetParent && getComputedStyle(control).visibility === "visible")
+          .filter((control) => {
+            const box = control.getBoundingClientRect();
+            // Une bande va d'un bord à l'autre : c'est son texte visible qui compte.
+            const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+            const texts = [];
+            while (walker.nextNode()) {
+              const range = document.createRange();
+              range.selectNodeContents(walker.currentNode);
+              if (walker.currentNode.data.trim() && !walker.currentNode.parentElement.closest(".visually-hidden")) texts.push(range.getBoundingClientRect());
+            }
+            const parts = texts.length && !control.matches("select") ? texts : [box];
+            const left = Math.min(...parts.map((part) => part.left));
+            const right = Math.max(...parts.map((part) => part.right));
+            return left < insets.left - 0.5 || right > innerWidth - insets.right + 0.5 || (inBar(control) && box.bottom > innerHeight - insets.bottom + 0.5);
+          })
+          .map((control) => control.id || control.className || control.textContent.trim());
+      }, { fixed, insets });
+      assert.deepEqual(outside, [], label);
+    };
+    await fillSetup(page);
+    await assertSafe("mise en place", ".actionbar");
+    await launchPlateau(page, "Camille");
+    await assertSafe("matchs", "#tabs");
+    await openHalf(page, "c0t1-c1t1-h1");
+    await page.click("#step-a1");
+    await assertSafe("saisie", ".actionbar");
+    await page.click("#validate");
+    await pause(page);
+    await assertSafe("mi-temps validée", ".actionbar");
+    const reopen = page.locator("#reopen");
+    assert.equal(await reopen.innerText(), "Corriger");
+    assert.ok(await reopen.isEnabled());
+    const box = await reopen.boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= viewport.height - insets.bottom, "« Corriger » visible sans défiler");
+    await page.click("#back >> nth=1");
+    await page.waitForSelector(".matches");
+    for (const screen of ["classement", "resultats"]) {
+      await tab(page, screen);
+      await assertSafe(screen, "#tabs");
+    }
+    await goHome(page);
+    await assertSafe("accueil", "#tabs");
+    await page.click(".plateau-remove");
+    await assertSafe("confirmation", "#dialog");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    await page.context().close();
+  });
+}
+
+test("mi-temps validée : « Corriger » pour qui peut corriger, sinon désactivé avec la raison", async () => {
+  const firebase = createFakeFirebase(browser);
+  const [camille, paul, nina] = await Promise.all(["camille", "paul", "nina"].map((name) => firebase.phone(name, { viewport: SIZES[1] })));
+  await createPlateau(camille.page);
+  const id = idOf(camille.page);
+  await join(paul.page, id, "Paul");
+  await join(nina.page, id, "Nina");
+  await openHalf(paul.page, "c0t1-c1t1-h1");
+  await paul.page.click("#step-a1");
+  await paul.page.click("#validate");
+  await until(() => firebase.get(`plateaux/${id}/scores/c0t1-c1t1/h1/done`), true);
+  for (const [{ page }, enabled] of [[paul, true], [camille, true], [nina, false]]) {
+    if (page !== paul.page) await openHalf(page, "c0t1-c1t1-h1");
+    await page.waitForSelector("#reopen");
+    assert.equal(await page.locator("#reopen").isEnabled(), enabled);
+    const box = await page.locator("#reopen").boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= SIZES[1].height, "visible sans défiler");
+    assert.equal(await page.locator(".step:visible").count(), 0);
+  }
+  assert.match(await nina.page.innerText(".actionbar"), /Paul/);
+  assert.deepEqual(firebase.errors, []);
+});
+
+// --- Saisie : les touches ne bougent pas et ne perdent rien ---
+
+const LANDSCAPE = { width: 844, height: 390 };
+const keyBoxes = (page) =>
+  page.locator(".step").evaluateAll((all) =>
+    all.map((step) => {
+      const { x, y, width, height } = step.getBoundingClientRect();
+      return `${step.id} ${[x, y, width, height].map((value) => value.toFixed(1)).join(" ")}`;
+    }),
+  );
+
+for (const viewport of [...SIZES, LANDSCAPE]) {
+  const size = `${viewport.width}x${viewport.height}`;
+  test(`saisie : rien de ce qui apparaît ou change ne déplace les touches + et −, ${size}`, async () => {
+    const firebase = createFakeFirebase(browser);
+    const [{ page }, paul] = [await firebase.phone("camille", { viewport }), await firebase.phone("paul", { viewport })];
+    await createPlateau(page);
+    const id = idOf(page);
+    await join(paul.page, id, "Paul");
+    const match = "c0t1-c1t1";
+    await openHalf(page, `${match}-h1`);
+    const before = await keyBoxes(page);
+    assert.equal(before.length, 4);
+    const assertStill = async (label) => assert.deepEqual(await keyBoxes(page), before, label);
+
+    await page.click("#step-b1");
+    await page.waitForSelector("text=Saisi par Camille");
+    assert.equal(await page.innerText(".scoring-head .state"), "En cours");
+    await page.waitForTimeout(250); // fin du rebond
+    await assertStill("premier essai, « En cours », « Saisi par »");
+    await until(() => firebase.get(`plateaux/${id}/scores/${match}/h1/b`), 1);
+
+    // Un autre téléphone : prénom le plus long possible, score à deux chiffres.
+    firebase.write(`plateaux/${id}/scores/${match}/h1`, { a: 12, b: 99, done: false, by: "W".repeat(20), at: 1, uid: "u-paul" });
+    await until(async () => (await page.locator(".score").allInnerTexts()).join("-"), "12-99");
+    await assertStill("saisie d'un autre téléphone");
+
+    await setNetwork(page, false);
+    await page.waitForSelector("#offline:visible");
+    await assertStill("bandeau hors ligne");
+    await setNetwork(page, true);
+    await page.waitForSelector("#offline", { state: "hidden" });
+    await assertStill("retour du réseau");
+    for (const kind of ["error", "info"]) {
+      await page.evaluate(async (kind) => (await import("/plateaux/js/app.js")).showToast(kind, "Un message assez long pour passer sur plusieurs lignes. ".repeat(4), { kind }), kind);
+      await page.waitForSelector(`.toast[data-kind=${kind}]`, { state: "attached" });
+      await assertStill(`message ${kind}`);
+    }
+    await page.locator(".toast button").first().click();
+    await page.locator(".toast button").first().click();
+
+    // Validée puis rouverte ailleurs : les touches disparaissent, puis reviennent à leur place.
+    const half = firebase.get(`plateaux/${id}/scores/${match}/h1`);
+    firebase.write(`plateaux/${id}/scores/${match}/h1`, { ...half, done: true, doneBy: "Paul" });
+    await page.waitForSelector("#reopen");
+    assert.equal(await page.locator(".step:visible").count(), 0);
+    firebase.write(`plateaux/${id}/scores/${match}/h1`, half);
+    await page.waitForSelector("#validate");
+    await assertStill("rouverte sur un autre téléphone");
+
+    // Mi-temps retirée : plus aucune touche, donc rien à déplacer.
+    const config = firebase.get(`plateaux/${id}/config`);
+    firebase.write(`plateaux/${id}/config/fixtures`, config.fixtures.map((fixture) => (fixture.id === match ? { ...fixture, mode: "off" } : fixture)));
+    await page.waitForSelector("text=Mi-temps retirée");
+    assert.equal(await page.locator(".step").count(), 0);
+    assert.deepEqual(firebase.errors, []);
+  });
+
+  test(`saisie : des touches rapprochées comptent toutes, du bas au bord gauche du +, ${size}`, async () => {
+    const page = await newPhone({ viewport });
+    await createPlateau(page);
+    await openHalf(page, "c0t1-c1t1-h1");
+    const [first, second] = [await page.locator("#step-a1").boundingBox(), await page.locator("#step-b1").boundingBox()];
+    const tap = async (x, y, delay) => {
+      for (let count = 0; count < 6; count += 1) {
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(delay);
+      }
+    };
+    // Près du bas du + de la seconde équipe, dès le premier essai de la mi-temps.
+    const low = second.y + second.height - 15;
+    await tap(second.x + 60, low, 400);
+    assert.equal(await page.locator(".score").nth(1).innerText(), "6", "bas du +");
+    // Sans pause, à 6 px du bord gauche : le rebond du score ne prend pas la touche.
+    await tap(first.x + 6, first.y + first.height / 2, 0);
+    await until(() => page.locator(".score").first().innerText(), "6", "bord gauche du +");
+    await page.context().close();
+  });
+}
+
+test("un club noir se détache de l'en-tête marine", async () => {
+  const page = await newPhone({ viewport: SIZES[0] });
+  await createPlateau(page);
+  await openHalf(page, "c0t1-c1t1-h1");
+  const borders = await page.locator(".counter").evaluateAll((all) => all.map((counter) => [getComputedStyle(counter).borderTopWidth, getComputedStyle(counter).borderTopColor].join(" ")));
+  assert.deepEqual(borders, Array(2).fill("3px rgb(255, 255, 255)"));
+  await page.context().close();
+});
+
+test("finitions : pas de défilement une fois tout validé, noms et totaux entiers, notes séparées", async () => {
+  for (const viewport of [...SIZES, { width: 380, height: 800 }, { width: 700, height: 1000 }, { width: 740, height: 900 }, { width: 768, height: 1024 }, { width: 800, height: 1000 }, LANDSCAPE]) {
+    const size = `${viewport.width}x${viewport.height}`;
+    const page = await newPhone({ viewport });
+    await openSavedPlateau(page, { teams: [2, 2, 1], names: ["Neuilly", "Champs-sur-Marne"], finished: true });
+    // Des scores à deux chiffres dans chaque mi-temps.
+    await page.evaluate(() => {
+      const plateau = JSON.parse(localStorage.getItem("plateau:p1"));
+      for (const halves of Object.values(plateau.scores)) for (const half of Object.values(halves)) Object.assign(half, { a: 28, b: 24 });
+      localStorage.setItem("plateau:p1", JSON.stringify(plateau));
+    });
+    await page.reload();
+    await page.waitForSelector(".results");
+    const totals = await page.locator(".total").evaluateAll((all) =>
+      all.map((total) => {
+        const range = document.createRange();
+        range.selectNodeContents(total);
+        return total.getBoundingClientRect().width - range.getBoundingClientRect().width;
+      }),
+    );
+    assert.ok(Math.min(...totals) >= 6, `total trop large, ${size} : ${Math.min(...totals)}`);
+    assert.match(await textOf(page, ".sheet:nth-child(7) .sheet-notes"), /une seule mi-temps ?, ?ne compte pas/);
+    for (const screen of ["matchs", "classement", "resultats"]) {
+      await page.goto(`${app.url}#/p/p1/${screen}`);
+      await page.waitForSelector(`.${{ matchs: "matches", classement: "standings", resultats: "results" }[screen]}`);
+      await page.evaluate(() => document.fonts.ready);
+      await assertFits(page);
+      assert.deepEqual(await cutNames(page), [], `${screen}, ${size}`);
+    }
+    // La forme ne touche pas la différence.
+    await page.goto(`${app.url}#/p/p1/classement`);
+    await page.waitForSelector(".form");
+    const gaps = await page.locator("[data-scope=firsts] tbody tr").evaluateAll((rows) =>
+      rows.map((row) => {
+        const cell = row.querySelector(".form-cell");
+        const range = document.createRange();
+        range.selectNodeContents(cell.previousElementSibling);
+        return cell.querySelector(".dot").getBoundingClientRect().left - range.getBoundingClientRect().right;
+      }),
+    );
+    assert.ok(Math.min(...gaps) >= 9, `forme collée à la différence, ${size} : ${gaps}`);
+    await page.context().close();
+  }
 });
 
 test("aucune erreur JavaScript pendant ces parcours", () => assert.deepEqual(errors, []));

@@ -1,30 +1,37 @@
 /* ============================================================
-   1. Repères (couleurs du RC Noisy-le-Grand)
-   ============================================================ */
+   1. Repères
+   ============================================================
+
+   Trois principes tiennent tout l'écran :
+   – une équipe se reconnaît à son maillot, ou à un pavé de sa couleur dans les listes de matchs ; le reste est à l'encre ;
+   – l'or dit « maintenant » : la mi-temps en cours, le terrain gagné, l'action de l'accueil ;
+   – des filets et des alignements, pas de boîtes. Un filet épais ouvre une section, un fin sépare deux lignes. */
 
 :root {
   --navy: #172c48; /* le marine du blason, qui s'y fond */
-  --navy-dark: #0a1628;
+  --navy-dark: #0c1a2e;
   --blue: #0072cf;
-  --blue-dark: #005ba6; /* texte bleu sur le papier */
-  --gold: #afaa6d;
+  --gold: #afaa6d; /* l'or du blason */
   --gold-light: #d2ce9c;
-  --gold-dark: #67632f;
-  --ring: #d6dae4; /* l'anneau du blason : lignes et textes sur le marine */
-  --paper: #eef1f6; /* le même, très éclairci */
-  --ink: #121f33;
+  --ring: #d6dae4; /* l'anneau du blason : textes secondaires et lignes sur le marine */
+  --ink: #0d1c30;
   --ink-soft: #4a566a;
-  --line: #bdc5d3;
+  --line: #c3cad6;
+  --mist: #edf0f4;
   --white: #fff;
   --danger: #b3261e;
 
-  --display: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
-  --body: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Une seule famille, trois largeurs : titres un peu resserrés, texte normal, tableaux étroits. */
+  --font: Archivo, "Helvetica Neue", Arial, sans-serif;
+  --title: 95%; /* titres */
+  --narrow: 78%; /* noms et chiffres des tableaux */
 
   --touch: 56px;
-  --gutter: 16px;
-  --menu-width: 132px;
-  --radius: 6px;
+  --bar: 60px; /* hauteur de l'en-tête */
+  --edge: max(env(safe-area-inset-left), env(safe-area-inset-right)); /* encoche, téléphone couché */
+  --gutter: max(16px, var(--edge));
+  --menu-width: calc(116px + var(--gutter));
+  --radius: 2px;
 }
 
 /* ============================================================
@@ -48,14 +55,15 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0;
-  background: var(--paper);
+  background: var(--white);
   color: var(--ink);
-  font: 1rem/1.5 var(--body);
+  font: 1rem/1.45 var(--font);
 }
 
 h1,
 h2,
 h3,
+h4,
 p,
 ul,
 ol {
@@ -71,25 +79,23 @@ ol {
 h1,
 h2,
 h3 {
-  font-family: var(--display);
-  line-height: 1.05;
-  text-transform: uppercase;
+  font-stretch: var(--title);
+  font-weight: 800;
+  line-height: 1.1;
+  word-spacing: 0.06em;
   text-wrap: balance;
 }
 
 h1 {
-  font-size: 2.25rem;
-  font-weight: 800;
+  font-size: 1.75rem;
 }
 
 h2 {
-  font-size: 1.625rem;
-  font-weight: 800;
+  font-size: 1.25rem;
 }
 
 h3 {
-  font-size: 1.25rem;
-  font-weight: 700;
+  font-size: 1.125rem;
 }
 
 button,
@@ -119,7 +125,7 @@ main {
   flex: 1;
 }
 
-/* Tête d'écran : prolonge l'en-tête sur toute la largeur, jusqu'à la ligne d'essai. */
+/* Tête d'écran : prolonge l'en-tête sur toute la largeur. */
 .page-head,
 .scoring-head {
   margin-inline: calc(var(--gutter) * -1);
@@ -130,8 +136,7 @@ main {
 
 .page-head {
   margin-top: -24px;
-  padding-block: 8px 14px;
-  border-bottom: 3px solid var(--gold);
+  padding-block: 6px 18px;
 }
 
 /* Écran plus large que la page : la bande va jusqu'aux bords, le texte reste aligné. */
@@ -173,6 +178,14 @@ main:focus {
   white-space: nowrap;
 }
 
+.club-name {
+  display: inline-block;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
 /* ============================================================
    3. Composants
    ============================================================ */
@@ -198,18 +211,16 @@ main:focus {
 /* Écrans sans contenu : les poteaux de l'accueil, en petit. */
 section.notice::before {
   content: "";
-  width: 54px;
-  height: 64px;
+  width: 46px;
+  height: 84px;
   border: solid var(--navy);
   border-width: 0 5px;
-  border-radius: 2px 2px 0 0;
-  background: linear-gradient(var(--navy), var(--navy)) 0 34px / 100% 5px no-repeat;
+  background: linear-gradient(var(--navy), var(--navy)) 0 56px / 100% 5px no-repeat;
 }
 
 .info {
-  padding: 12px 16px;
-  border-left: 4px solid var(--gold);
-  background: var(--white);
+  padding: 14px 16px;
+  background: var(--mist);
 }
 
 .error {
@@ -221,6 +232,38 @@ section.notice::before {
   display: none;
 }
 
+/* Le maillot, et son numéro dans le dos si le club a deux équipes. */
+.shirt {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 23px;
+}
+
+.shirt svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: var(--team);
+  stroke: rgb(13 28 48 / 0.6); /* un maillot clair se détache du blanc */
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.shirt::after {
+  content: attr(data-num);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-top: 2px;
+  color: var(--on-team);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
 /* En-tête */
 
 .topbar {
@@ -230,17 +273,12 @@ section.notice::before {
   padding-top: env(safe-area-inset-top);
 }
 
-/* Écrans sans tête marine : la ligne d'essai est sous l'en-tête. */
-body:not(:has(.hero, .page-head, .scoring-head)) .topbar {
-  box-shadow: 0 3px 0 var(--gold);
-}
-
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   max-width: 800px;
-  min-height: 64px;
+  min-height: var(--bar);
   margin-inline: auto;
   padding: 4px var(--gutter);
   color: inherit;
@@ -253,7 +291,8 @@ body:not(:has(.hero, .page-head, .scoring-head)) .topbar {
 }
 
 .brand-mark {
-  font: 800 1.75rem/1 var(--display);
+  font-weight: 800;
+  font-size: 1.5rem;
   color: var(--gold-light);
 }
 
@@ -261,20 +300,22 @@ body:not(:has(.hero, .page-head, .scoring-head)) .topbar {
 .brand-mark img {
   display: block;
   clip-path: ellipse(39.5% 48.75%);
-  height: 54px;
+  height: 50px;
+  margin-inline: -5px;
   width: auto;
 }
 
 .brand-name {
-  font: 700 1.25rem/1.1 var(--display);
-  text-transform: uppercase;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .brand-name small {
   display: block;
-  font: 400 0.8125rem/1.3 var(--body);
-  text-transform: none;
-  color: var(--gold-light);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--ring);
 }
 
 /* Menu : prénom et mise en place */
@@ -291,9 +332,9 @@ body:not(:has(.hero, .page-head, .scoring-head)) .topbar {
   align-items: center;
   gap: 10px;
   max-width: var(--menu-width);
-  height: 64px;
+  height: var(--bar);
   padding-inline: 12px var(--gutter);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   list-style: none;
@@ -311,12 +352,9 @@ body:not(:has(.hero, .page-head, .scoring-head)) .topbar {
 .menu summary::after {
   content: "";
   flex: none;
-  width: 9px;
-  height: 9px;
-  border: solid var(--gold-light);
-  border-width: 0 2px 2px 0;
-  rotate: 45deg;
-  translate: 0 -2px;
+  border: solid transparent;
+  border-width: 6px 5px 0;
+  border-top-color: var(--gold-light);
 }
 
 .menu summary:focus-visible {
@@ -328,10 +366,10 @@ body:not(:has(.hero, .page-head, .scoring-head)) .topbar {
   position: absolute;
   top: 100%;
   right: 0;
-  width: 240px;
+  width: 248px;
   background: var(--white);
   color: var(--ink);
-  border: 2px solid var(--ink);
+  outline: 2px solid var(--navy);
 }
 
 .menu-items > * {
@@ -367,7 +405,7 @@ body:not(:has(.hero, .page-head, .scoring-head)) .topbar {
   display: flex;
   align-items: center;
   width: min(100% - var(--menu-width), 460px);
-  height: calc(64px + env(safe-area-inset-top));
+  height: calc(var(--bar) + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) 12px 0 var(--gutter);
   background: var(--gold-light);
   color: var(--ink);
@@ -378,10 +416,10 @@ body:not(:has(.hero, .page-head, .scoring-head)) .topbar {
 }
 
 /* Un seul message visible à la fois, assez court pour ne jamais atteindre les boutons
-   + et − (à 190 px du haut) ; sur l'écran de saisie, il défile avec la page. */
+   + et − (à 180 px du haut) ; sur l'écran de saisie, il défile avec la page. */
 .toasts {
   position: fixed;
-  inset: calc(8px + env(safe-area-inset-top)) 8px auto;
+  inset: calc(8px + env(safe-area-inset-top)) max(8px, var(--edge)) auto;
   z-index: 4;
   display: grid;
   gap: 8px;
@@ -407,7 +445,7 @@ body:has(.deleted) .toasts:has(.toast) {
 
 .toast {
   display: flex;
-  max-height: 170px;
+  max-height: 168px;
   overflow-y: auto;
   align-items: safe center;
   gap: 8px;
@@ -445,15 +483,15 @@ body:has(.deleted) .toasts:has(.toast) {
   outline-offset: -4px;
 }
 
-/* Onglets */
+/* Onglets : l'onglet ouvert est découpé dans la barre, il a la couleur de la page. */
 
 .tabs {
   position: sticky;
   bottom: 0;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 0 max(0px, calc((100% - 800px) / 2)) env(safe-area-inset-bottom);
+  grid-template-columns: 1fr 1.25fr 1.1fr 1fr;
+  padding: 0 max(var(--edge), calc((100% - 800px) / 2)) env(safe-area-inset-bottom);
   background: var(--navy);
 }
 
@@ -461,20 +499,21 @@ body:has(.deleted) .toasts:has(.toast) {
   display: grid;
   place-items: center;
   min-height: 60px;
-  border-top: 4px solid transparent;
   color: var(--white);
-  font: 700 1.1875rem/1 var(--display);
+  font-size: 1rem;
+  font-weight: 600;
+  font-stretch: 92%;
   text-decoration: none;
 }
 
 .tabs a[aria-current] {
-  border-color: var(--gold-light);
-  background: var(--navy-dark);
-  color: var(--gold-light);
+  background: var(--white);
+  color: var(--navy);
+  font-weight: 800;
 }
 
 .tabs a:focus-visible {
-  outline-color: var(--gold-light);
+  outline-color: var(--gold);
   outline-offset: -5px;
 }
 
@@ -489,7 +528,9 @@ body:has(.deleted) .toasts:has(.toast) {
   padding: 8px 20px;
   border: 2px solid transparent;
   border-radius: var(--radius);
-  font: 700 1.375rem/1.1 var(--display);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.15;
   text-align: center;
   text-decoration: none;
 }
@@ -533,7 +574,8 @@ body:has(.deleted) .toasts:has(.toast) {
   background: none;
   font-weight: 600;
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 
 /* Choix exclusif */
@@ -542,10 +584,7 @@ body:has(.deleted) .toasts:has(.toast) {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: var(--white);
+  background: var(--mist);
 }
 
 .segmented button {
@@ -553,7 +592,7 @@ body:has(.deleted) .toasts:has(.toast) {
   padding: 4px;
   border: 0;
   background: none;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.2;
 }
 
@@ -564,6 +603,7 @@ body:has(.deleted) .toasts:has(.toast) {
 .segmented button[aria-pressed="true"] {
   background: var(--navy);
   color: var(--white);
+  font-weight: 700;
 }
 
 .segmented button:focus-visible {
@@ -574,7 +614,7 @@ body:has(.deleted) .toasts:has(.toast) {
 
 .field {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   font-weight: 600;
 }
 
@@ -582,11 +622,13 @@ body:has(.deleted) .toasts:has(.toast) {
 .field select {
   width: 100%;
   min-height: var(--touch);
-  padding: 8px 14px;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--white);
+  padding: 8px 12px;
+  border: 1px solid var(--ink-soft);
+  border-bottom: 3px solid var(--ink);
+  border-radius: 0;
+  background-color: var(--white);
   font-size: 1.125rem;
+  font-weight: 600;
 }
 
 .field small {
@@ -619,7 +661,7 @@ body:has(.deleted) .toasts:has(.toast) {
   align-items: center;
   gap: 14px;
   min-height: var(--touch);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.3;
   cursor: pointer;
 }
@@ -629,28 +671,28 @@ body:has(.deleted) .toasts:has(.toast) {
   width: 28px;
   height: 28px;
   margin: 0;
-  accent-color: var(--blue);
+  accent-color: var(--navy);
 }
 
-.nowrap {
-  white-space: nowrap;
-}
-
-/* Équipe : aplat de sa couleur, texte noir ou blanc */
+/* Équipe : son maillot et son nom, à l'encre. En aplat seulement là où elle joue (sections 6 et 7). */
 
 .team {
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 34px;
-  padding: 2px 10px;
-  background: var(--team);
-  color: var(--on-team);
-  font: 700 1.1875rem/1.1 var(--display);
+  min-height: 32px;
+  font-size: 1rem;
+  font-weight: 600;
+  font-stretch: var(--narrow);
+  line-height: 1.1;
 }
 
 .team > span {
   white-space: pre;
+}
+
+.team .shirt {
+  margin-right: 7px;
 }
 
 .team-name {
@@ -658,21 +700,35 @@ body:has(.deleted) .toasts:has(.toast) {
   text-overflow: ellipsis;
 }
 
-/* Confirmation */
+/* Nom long (voir LONG_NAME, common.js) : resserré avant d'être coupé. */
+:is(.rotation:not(.is-current), .standing, .sheet) .team-name[data-long] {
+  font-size: 0.9em;
+  font-stretch: 62%;
+  letter-spacing: -0.015em;
+}
+
+@media screen and (max-width: 389px) {
+  :is(.rotation:not(.is-current), .standing, .sheet) .team-name[data-long] {
+    font-size: 0.84em;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Confirmation : une feuille posée en bas de l'écran, sous le pouce. */
 
 .dialog {
-  width: min(calc(100% - 32px), 440px);
+  width: 100%;
+  max-width: 560px;
   max-height: calc(100dvh - 32px);
-  padding: 24px 20px;
+  margin-bottom: 0;
+  padding: 26px max(20px, var(--edge)) calc(20px + env(safe-area-inset-bottom));
   border: 0;
-  border-top: 5px solid var(--gold);
-  border-radius: var(--radius);
   color: var(--ink);
   background: var(--white);
 }
 
 .dialog::backdrop {
-  background: rgb(10 22 40 / 0.7);
+  background: rgb(12 26 46 / 0.78);
 }
 
 .dialog form {
@@ -680,201 +736,277 @@ body:has(.deleted) .toasts:has(.toast) {
   gap: 14px;
 }
 
+.dialog h2 {
+  font-size: 1.5rem;
+}
+
+.dialog .button {
+  margin-top: 6px;
+}
+
+.dialog .button + .button {
+  margin-top: -4px;
+}
+
 .lost-scores {
   display: grid;
-  gap: 8px;
-  padding-left: 12px;
-  border-left: 4px solid var(--danger);
   font-weight: 600;
   overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+
+.lost-scores li {
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
 }
 
 .lost-scores span {
   display: block;
-  font-size: 0.875rem;
-  font-weight: 400;
+  color: var(--danger);
+  font-size: 0.9375rem;
+  font-weight: 500;
 }
 
 /* ============================================================
    4. Écran : accueil
    ============================================================ */
 
-/* Le blason franchit la barre des poteaux, plantés sur la ligne d'essai. Version courte : le but à gauche,
-   pour que les plateaux existants se voient sans défiler. body[data-hero] : short ou tall (voir app.js). */
+/* Les poteaux aux vraies proportions du règlement (5,60 m d'écart, barre à 3 m), plus hauts que l'écran. Le blason
+   passe au-dessus de la barre. Ils sont plantés sur la ligne d'essai, qui est aussi le bouton.
+   body[data-hero] : short ou tall (voir app.js). */
 body[data-hero] {
+  --goal: 124px;
   --post: 6px;
-  --bar: 92px; /* du haut des poteaux à la barre */
-  --goal: 92px; /* largeur du but */
+  --bar-height: calc(var(--goal) * 0.535);
   --pad: 14px;
-  --crest: 76px;
+  --crest: 92px;
+  --goal-right: calc(max(0px, (100vw - 800px) / 2) + var(--gutter) + 6px);
+}
+
+body[data-hero] .brand-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+body[data-hero] .brand {
+  width: calc(var(--crest) * 0.81);
+  height: var(--crest);
+  position: absolute;
+  z-index: 1;
+  top: calc(env(safe-area-inset-top) + 22px);
+  right: calc(var(--goal-right) + (var(--goal) - var(--crest) * 0.81) / 2);
+  padding: 0;
+  justify-content: center;
+}
+
+body[data-hero] .brand-mark img {
+  height: var(--crest);
+  margin-inline: calc(var(--crest) * -0.1);
+}
+
+body[data-hero] .topbar {
+  position: static;
 }
 
 .hero {
-  border-bottom: 5px solid var(--gold);
+  position: relative;
   background: var(--navy);
   color: var(--white);
 }
 
 .hero .page {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  gap: 8px;
-  max-width: 500px;
-  padding: 8px var(--gutter) 20px calc(var(--gutter) + var(--goal) + 18px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  min-height: 206px;
+  padding-block: 20px 18px;
+  padding-right: calc(var(--goal) + var(--gutter) + 26px);
 }
 
-/* Les poteaux et la barre. */
-.hero .page::before {
+.hero h1 {
+  font-size: 2.75rem;
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+}
+
+.hero p {
+  color: var(--ring);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.hero .page::before,
+.hero .page::after {
   content: "";
   position: absolute;
-  z-index: -1;
-  inset: 8px auto 0 var(--gutter);
+  right: var(--goal-right);
+  bottom: var(--touch-line);
   width: var(--goal);
-  border: solid var(--ring);
+}
+
+.hero {
+  --touch-line: 68px;
+}
+
+.hero .page::before {
+  top: -100px;
+  border: solid var(--white);
   border-width: 0 var(--post);
-  border-radius: 4px 4px 0 0;
-  background: linear-gradient(var(--ring), var(--ring)) 0 var(--bar) / 100% var(--post) no-repeat;
+  background: linear-gradient(var(--white), var(--white)) 0 calc(100% - var(--bar-height)) / 100% var(--post) no-repeat;
 }
 
 /* Leurs protections. */
 .hero .page::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  bottom: 0;
-  left: calc(var(--gutter) - (var(--pad) - var(--post)) / 2);
+  right: calc(var(--goal-right) - (var(--pad) - var(--post)) / 2);
   width: calc(var(--goal) + var(--pad) - var(--post));
-  height: 72px;
-  border-radius: 4px 4px 0 0;
+  height: calc(var(--goal) * 0.33);
   background:
     linear-gradient(var(--blue), var(--blue)) left / var(--pad) 100% no-repeat,
     linear-gradient(var(--blue), var(--blue)) right / var(--pad) 100% no-repeat;
 }
 
-/* Le blason de l'en-tête prend sa place au-dessus de la barre. */
-body[data-hero] .brand-mark {
-  position: absolute;
-  top: calc(100% + 13px);
-  left: calc(max(0px, (100% - 500px) / 2) + var(--gutter) + var(--goal) / 2);
-  translate: -50%;
-}
-
-body[data-hero] .brand-mark img {
-  height: var(--crest);
-}
-
-.hero h1 {
-  font-size: clamp(2.5rem, 11.5vw, 3.5rem);
-  line-height: 0.9;
-}
-
-.hero p {
-  line-height: 1.4;
-}
-
-.hero .button {
-  width: 100%;
-  min-width: 0;
-  margin-top: 6px;
+.kickoff {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--touch-line);
+  padding-inline: calc(max(0px, (100% - 800px) / 2) + var(--gutter));
   background: var(--gold-light);
-  color: var(--navy);
+  color: var(--navy-dark);
+  font-size: 1.375rem;
+  font-weight: 800;
+  font-stretch: var(--title);
+  text-decoration: none;
 }
 
-.hero .button:active {
+.kickoff:active {
   background: var(--gold);
 }
 
-/* Aucun plateau encore, et assez de hauteur : le but encadre tout le titre. Blason à 132 px, net partout. */
-@media (min-height: 560px) {
+.kickoff:focus-visible {
+  outline-color: var(--navy);
+  outline-offset: -6px;
+}
+
+.kickoff span {
+  flex: 1;
+}
+
+.kickoff::after {
+  content: "";
+  width: 26px;
+  height: 26px;
+  background:
+    linear-gradient(currentColor, currentColor) center / 100% 5px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 5px 100% no-repeat;
+}
+
+/* Aucun plateau encore, et assez de hauteur : le but prend de l'ampleur. */
+@media (min-height: 640px) {
   body[data-hero="tall"] {
+    --goal: 156px;
     --post: 8px;
-    --bar: 166px;
-    --goal: calc(min(100vw, 500px) - 2 * var(--gutter));
-    --pad: 22px;
-    --crest: 132px;
+    --pad: 20px;
+    --crest: 142px;
+    --field: clamp(330px, 50dvh, 440px);
   }
 
-  body[data-hero="tall"] .brand-mark {
-    top: calc(100% + 22px);
-    left: 50%;
+  body[data-hero="tall"] .brand {
+    top: calc(env(safe-area-inset-top) + var(--field) - var(--bar-height) - var(--crest) - 26px);
   }
 
   [data-hero="tall"] .hero .page {
-    gap: 12px;
-    padding: calc(var(--bar) + 36px) calc(var(--gutter) + 26px) 24px;
+    min-height: var(--field);
+    padding-bottom: 26px;
   }
 
-  [data-hero="tall"] .hero .page::after {
-    height: 96px;
-  }
-
-  [data-hero="tall"] .hero h1 {
-    font-size: clamp(2.5rem, 14.5vw, 4.5rem);
+  [data-hero="tall"] .hero {
+    --touch-line: 76px;
   }
 }
 
-/* Place d'un plateau à venir, tracée en tireté comme une ligne intérieure. */
 .empty {
-  margin-top: 12px;
-  padding: 20px 16px;
-  border: 3px dashed var(--line);
-  border-radius: var(--radius);
+  margin-top: 8px;
+  max-width: 34ch;
 }
 
+/* Une ligne d'agenda par plateau : la date, puis les clubs. */
 .plateau-list {
-  display: grid;
-  gap: 8px;
   margin-top: 12px;
+  border-top: 3px solid var(--ink);
 }
 
 .plateau-list li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 100px;
-  border-left: 5px solid var(--navy);
-  border-radius: 0 var(--radius) var(--radius) 0;
-  background: var(--white);
+  grid-template-columns: minmax(0, 1fr) 84px;
+  border-bottom: 1px solid var(--line);
 }
 
 .plateau-link {
-  display: block;
-  min-height: 72px;
-  padding: 14px 12px;
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-content: center;
+  min-height: 84px;
+  padding: 14px 12px 14px 0;
   color: inherit;
   text-decoration: none;
 }
 
-.plateau-link strong {
-  display: block;
-  font: 700 1.375rem/1.15 var(--display);
+.plateau-date {
+  grid-row: 1 / 3;
+  width: 80px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink-soft);
+}
+
+.plateau-date b {
+  color: var(--ink);
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-stretch: var(--title);
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+/* « 26/12 », puis « 2026 » dessous : la barre reste dans le texte. */
+.plateau-date i {
+  font-size: 0;
+}
+
+.plateau-clubs {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
-.plateau-link span {
-  color: var(--ink-soft);
-  font-size: 0.9375rem;
-}
-
-/* Séparé du plateau par un trait : on ne le touche pas en voulant l'ouvrir. */
-.plateau-remove {
-  position: relative;
-  margin-block: 8px;
-  min-height: var(--touch);
-  padding: 4px 8px 4px 12px;
-  border: 0;
-  border-left: 1px solid var(--line);
-  background: none;
+.plateau-meta {
+  grid-column: 2;
+  margin-top: 2px;
   color: var(--ink-soft);
   font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.3;
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
-.plateau-remove[data-action="deletePlateau"] {
-  color: var(--danger);
+/* Séparé du plateau : on ne le touche pas en voulant l'ouvrir. */
+.plateau-remove {
+  position: relative;
+  min-height: var(--touch);
+  padding: 4px 0 4px 12px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  margin-block: 14px;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
 }
 
 h2 + .hint {
@@ -887,13 +1019,14 @@ h2 + .hint {
 
 .setup {
   display: grid;
-  gap: 32px;
+  gap: 36px;
   padding-bottom: 0;
 }
 
 .clubs {
   display: grid;
-  gap: 20px;
+  gap: 28px;
+  margin-top: -36px;
 }
 
 .block {
@@ -903,21 +1036,19 @@ h2 + .hint {
   min-width: 0;
 }
 
-/* Une feuille par club : sa bande de couleur, et le maillot de chaque équipe. */
-.club {
-  padding: 0 12px 14px;
-  border-radius: var(--radius);
-  background: var(--white);
+.setup > .block > h2 {
+  padding-top: 12px;
+  border-top: 3px solid var(--ink);
 }
 
+/* Un club : sa bande de couleur d'un bord à l'autre, ses maillots accrochés dessus. */
 .club h2 {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 60px;
-  margin-inline: -12px;
-  padding: 6px 12px;
-  border-radius: var(--radius) var(--radius) 0 0;
+  gap: 8px;
+  min-height: 72px;
+  margin-inline: calc(var(--gutter) * -1);
+  padding: 6px var(--gutter);
   background: var(--team);
   color: var(--on-team);
 }
@@ -929,10 +1060,10 @@ h2 + .hint {
 /* Le contour reprend la couleur du texte de la bande : un maillot de même couleur s'en détache. */
 .jersey {
   flex: none;
-  width: 50px;
+  width: 60px;
   overflow: visible;
-  stroke: currentColor;
-  stroke-width: 2;
+  stroke: var(--on-team);
+  stroke-width: 1.8;
   stroke-linejoin: round;
 }
 
@@ -940,17 +1071,22 @@ h2 + .hint {
   fill: var(--shirt);
 }
 
+.jersey .collar {
+  fill: var(--number);
+  stroke-width: 1;
+}
+
 .jersey text {
   fill: var(--number);
   stroke: none;
-  font: 800 23px/1 var(--display);
+  font: 800 21px/1 var(--font);
   text-anchor: middle;
 }
 
+/* Le nuancier : dix échantillons bord à bord. */
 .palette {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
 }
 
 .swatch {
@@ -958,12 +1094,12 @@ h2 + .hint {
   height: var(--touch);
   padding: 0;
   border: 0;
-  border-radius: var(--radius);
   background: var(--team);
 }
 
 .swatch[aria-pressed="true"] {
-  box-shadow: 0 0 0 2px var(--white), 0 0 0 5px var(--ink);
+  z-index: 1;
+  box-shadow: 0 0 0 3px var(--white), 0 0 0 6px var(--ink);
 }
 
 .swatch[aria-pressed="true"]::after {
@@ -981,107 +1117,165 @@ h2 + .hint {
 
 /* Couleur déjà prise par l'autre club : réduite à une pastille barrée. */
 .swatch:disabled {
-  border: 2px solid var(--line);
   background:
-    linear-gradient(to top right, transparent calc(50% - 2px), var(--ink-soft) calc(50% - 2px) calc(50% + 2px), transparent calc(50% + 2px)),
-    radial-gradient(circle, var(--team) 12px, transparent 13px);
+    linear-gradient(to top right, transparent calc(50% - 1px), var(--ink-soft) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(var(--team), var(--team)) center / 18px 18px no-repeat,
+    var(--mist);
   cursor: default;
 }
 
 /* Près du dernier club, pas à mi-chemin de la section suivante. */
 #add-club {
-  margin-top: -24px;
+  margin-top: -28px;
+}
+
+.rotation-count strong {
+  font-weight: 600;
 }
 
 /* Aperçu des rotations */
 
 .series-list {
   display: grid;
-  gap: 28px;
+  gap: 32px;
+}
+
+.series h3 {
+  padding-bottom: 10px;
+  border-bottom: 3px solid var(--ink);
+}
+
+.block .series h3 {
+  border-width: 1px;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  font-stretch: 100%;
 }
 
 .series h3 small {
-  font: 400 0.9375rem var(--body);
-  text-transform: none;
+  margin-left: 4px;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  font-stretch: 100%;
+  letter-spacing: 0;
   color: var(--ink-soft);
 }
 
 .rotations {
-  display: grid;
-  gap: 16px;
-  margin-top: 12px;
   counter-reset: rotation;
 }
 
 .rotation {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
-  gap: 6px 8px;
+  grid-template-columns: 22px minmax(0, 1fr);
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
   counter-increment: rotation;
-}
-
-.rotation:not(.is-current) + .rotation:not(.is-current) {
-  padding-top: 16px;
-  border-top: 2px dashed var(--line);
 }
 
 .rotation::before {
   content: counter(rotation);
-  font: 800 2rem/1 var(--display);
-  color: var(--gold-dark);
+  font-size: 1.125rem;
+  font-weight: 800;
+  line-height: 1.375rem;
 }
 
 .pitches {
   display: grid;
-  gap: 8px;
 }
 
 .rotations[data-terrains="2"] .pitches {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.match-pitch {
-  display: block;
-  margin-bottom: 4px;
+.pitches > * + * {
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
+}
+
+.rotations[data-terrains="2"] .pitches > :first-child {
+  padding-right: 9px;
+}
+
+.rotation .team {
+  font-size: 0.9375rem;
+  font-stretch: 73%;
+}
+
+/* Dans les listes de rencontres, le maillot devient un pavé à sa couleur, numéro compris : en plein soleil ou de
+   loin, il se distingue aussi bien qu'une bande pleine, et le nom reste noir sur blanc. */
+:is(.rotation, .fixture) .match-teams,
+.fixture-teams {
+  gap: 2px;
+}
+
+:is(.rotation, .fixture) .team {
+  min-height: 34px;
+}
+
+:is(.rotation, .fixture) .shirt {
+  align-self: stretch;
+  width: 30px;
+  height: auto;
+  margin-right: 8px;
+  background: var(--team);
+}
+
+:is(.rotation, .fixture) .shirt svg {
+  display: none;
+}
+
+:is(.rotation, .fixture) .shirt::after {
+  padding: 0;
+  font-size: 1rem;
+}
+
+.fixture-teams {
+  display: grid;
+}
+
+@media screen and (max-width: 389px) {
+  .rotation .team {
+    font-stretch: 62%;
+  }
+
+  .rotation .shirt {
+    width: 26px;
+    margin-right: 5px;
+  }
+}
+
+.match-pitch,
+.match-head {
+  display: flex;
+  justify-content: space-between;
+  min-height: 1.375rem;
+  align-items: center;
   font-size: 0.8125rem;
   color: var(--ink-soft);
 }
 
 .match-teams {
   display: grid;
-  gap: 2px;
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.rotations[data-terrains="1"] .match-teams {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .match-half {
   display: block;
-  margin-top: 4px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--gold-light);
   font-size: 0.8125rem;
-  font-weight: 600;
+  color: var(--ink-soft);
   white-space: nowrap;
 }
 
 .match-free {
-  display: grid;
-  place-items: center;
-  min-height: 70px;
-  border: 2px dashed var(--line);
-  border-radius: 4px;
+  font-size: 0.8125rem;
+  line-height: 1.375rem;
   color: var(--ink-soft);
-  font-size: 0.875rem;
 }
 
 .resting {
   grid-column: 2;
-  font-size: 0.875rem;
+  margin-top: 4px;
+  font-size: 0.8125rem;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -1089,7 +1283,7 @@ h2 + .hint {
 /* Ajustement à la main */
 
 .adjust {
-  border-block: 2px solid var(--ink);
+  border-block: 3px solid var(--ink);
 }
 
 .adjust summary {
@@ -1097,7 +1291,9 @@ h2 + .hint {
   align-items: center;
   justify-content: space-between;
   min-height: 64px;
-  font: 700 1.375rem/1.1 var(--display);
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-stretch: var(--title);
   cursor: pointer;
   list-style: none;
 }
@@ -1108,24 +1304,20 @@ h2 + .hint {
 
 .adjust summary::after {
   content: "";
-  width: 12px;
-  height: 12px;
-  margin-right: 8px;
-  border: solid var(--ink);
-  border-width: 0 3px 3px 0;
-  rotate: 45deg;
-  translate: 0 -3px;
+  margin-right: 4px;
+  border: solid transparent;
+  border-width: 9px 8px 0;
+  border-top-color: var(--ink);
 }
 
 .adjust[open] summary::after {
-  rotate: 225deg;
-  translate: 0 3px;
+  rotate: 180deg;
 }
 
 .fixture {
   display: grid;
   gap: 8px;
-  padding-block: 18px;
+  padding-block: 16px;
   border-top: 1px solid var(--line);
 }
 
@@ -1137,25 +1329,20 @@ h2 + .hint {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--touch) var(--touch);
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 
-.fixture-teams {
-  display: grid;
-  gap: 2px;
-  border-radius: 4px;
-  overflow: hidden;
+.fixture .team {
+  font-size: 1.0625rem;
 }
 
-/* Rencontre supprimée : la couleur des équipes se réduit à un filet, les noms sont barrés. */
-.fixture[data-mode="off"] .team {
-  border-left: 8px solid var(--team);
-  background: var(--white);
-  color: var(--ink);
-}
-
-.fixture[data-mode="off"] .team > span {
+/* Rencontre supprimée : les noms sont barrés, les maillots s'effacent. */
+.fixture[data-mode="off"] .team > span:not(.shirt) {
   text-decoration: line-through 2px;
+}
+
+.fixture[data-mode="off"] .shirt {
+  opacity: 0.45;
 }
 
 .fixture-note {
@@ -1167,9 +1354,8 @@ h2 + .hint {
   place-items: center;
   height: var(--touch);
   padding: 0;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--white);
+  border: 0;
+  background: var(--mist);
 }
 
 .arrow svg {
@@ -1180,7 +1366,7 @@ h2 + .hint {
 }
 
 .arrow:disabled {
-  opacity: 0.25;
+  color: var(--line);
   cursor: default;
 }
 
@@ -1188,21 +1374,17 @@ h2 + .hint {
   margin-block: 4px 18px;
 }
 
-.team-list {
-  display: grid;
-  gap: 4px;
-}
-
 /* Bouton principal, toujours visible en bas */
 
 .actionbar {
   position: sticky;
+  z-index: 2;
   bottom: 0;
   display: grid;
   gap: 8px;
   margin-inline: calc(var(--gutter) * -1);
   padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
-  background: var(--paper);
+  background: var(--white);
   border-top: 1px solid var(--line);
 }
 
@@ -1216,46 +1398,62 @@ h2 + .hint {
 
 .matches {
   display: grid;
-  gap: 12px;
+  gap: 20px;
 }
 
-/* Plus serré qu'ailleurs : la rotation à jouer ne descend pas. */
 .matches .page-head {
-  padding-block: 4px 11px;
+  padding-bottom: 0;
 }
 
-.matches .rotations {
-  margin-top: 8px;
+.plateau-title .day {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--ring);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  font-stretch: 100%;
+  letter-spacing: 0;
 }
 
-.plateau-title {
-  font-size: 1.625rem;
+.plateau-title .clubs-names {
+  display: block;
+  font-size: 1.375rem;
+  line-height: 1.12;
   overflow-wrap: anywhere;
 }
 
 .progress {
   display: flex;
-  align-items: center;
+  align-items: end;
   justify-content: space-between;
   gap: 12px;
+  margin-top: 10px;
 }
 
 .progress .hint {
   min-width: 0;
-  line-height: 1.35;
+  font-size: 0.9375rem;
+  line-height: 1.4;
 }
 
-/* 56 px à toucher sans écarter le titre ni le terrain, qui ne se touchent pas. */
+.progress .hint p:first-child {
+  color: var(--white);
+  font-weight: 700;
+}
+
 .progress .text-button {
   flex: none;
-  margin-block: -14px;
+  margin-block: -12px -16px;
 }
 
-/* Le terrain vu de dessus, lignes à l'échelle : le ballon avance avec les validations. */
+/* Le terrain vu de dessus, lignes à l'échelle, d'un bord à l'autre : l'or est le terrain gagné, le ballon
+   avance avec les validations. */
 .pitch-line {
   position: relative;
-  height: 16px;
-  margin-top: 6px;
+  height: 26px;
+  margin: 14px calc(var(--gutter) * -1) 0;
+  overflow-x: clip; /* dans l'en-but, le ballon dépasse du bord */
+  background: #2b4365;
 }
 
 .pitch-line svg {
@@ -1263,29 +1461,33 @@ h2 + .hint {
   width: 100%;
   height: 100%;
   fill: none;
-  stroke: var(--ring);
+  stroke: rgb(255 255 255 / 0.75);
   stroke-width: 2;
 }
 
-.pitch-line line,
-.pitch-line rect {
+.pitch-line .gained {
+  fill: var(--gold);
+  stroke: none;
+}
+
+.pitch-line line {
   vector-effect: non-scaling-stroke;
 }
 
 .pitch-line .dashed {
   stroke-width: 1.5;
-  stroke-dasharray: 3 3;
+  stroke-dasharray: 4 4;
 }
 
 .pitch-line .ball {
   position: absolute;
   top: 50%;
   left: var(--ball);
-  width: 21px;
-  height: 14px;
-  border: 2px solid var(--navy);
+  width: 28px;
+  height: 18px;
+  border: 2px solid var(--navy-dark);
   border-radius: 50%;
-  background: var(--gold-light);
+  background: var(--white);
   translate: -50% -50%;
 }
 
@@ -1295,59 +1497,46 @@ h2 + .hint {
   text-decoration: none;
 }
 
-.match-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 26px;
-  margin-bottom: 4px;
-  font-size: 0.8125rem;
-  color: var(--ink-soft);
-}
-
-.rotations .match-link .match-teams {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.matches .pitches {
-  column-gap: 14px;
-}
-
-.match-link .team {
-  min-height: 38px;
-  padding-inline: 8px;
-  font-size: 1.125rem;
-}
-
 .match-link .team > span:nth-last-child(2) {
   margin-right: 5px;
 }
 
 .team-score {
-  /* Le filet sépare le numéro de l'équipe de son score. */
-  display: grid;
-  place-items: center;
-  align-self: stretch;
   flex: none;
-  min-width: 30px;
-  margin: 2px -8px 2px auto;
-  border-left: 1px solid;
-  font-size: 1.5rem;
+  min-width: 22px;
+  margin-left: auto;
+  font-size: 1.25rem;
   font-weight: 800;
+  font-stretch: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Deux chiffres : resserrés, pour laisser le nom de l'équipe entier. */
+.rotation:not(.is-current) .team-score[data-wide] {
+  font-size: 1.1875rem;
+  font-stretch: 66%;
+}
+
+.match-link[data-state="todo"] .team-score {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.team-score[data-result="behind"] {
+  font-weight: 400;
 }
 
 .state {
   font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 1.5;
   white-space: nowrap;
 }
 
 .state[data-state="live"] {
-  padding-inline: 8px;
-  border-radius: 4px;
-  background: var(--blue);
-  color: var(--white);
+  padding: 1px 7px;
+  background: var(--gold-light);
+  color: var(--navy-dark);
+  font-weight: 700;
 }
 
 .state[data-state="done"]::before {
@@ -1355,92 +1544,142 @@ h2 + .hint {
   display: inline-block;
   width: 5px;
   height: 10px;
-  margin-right: 7px;
+  margin-right: 6px;
   border: solid;
   border-width: 0 2px 2px 0;
   rotate: 45deg;
 }
 
-/* La rotation en cours : le tableau d'affichage du terrain. */
+.series:has(.is-current:first-child) h3 {
+  border: 0;
+}
+
+/* La rotation en cours : le tableau d'affichage. Chaque équipe y est à sa couleur, d'un bord à l'autre. */
 .rotation.is-current {
   margin-inline: calc(var(--gutter) * -1);
-  padding: 16px var(--gutter);
+  padding: 14px 0 12px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 12px;
+  border: 0;
   background: var(--navy);
   color: var(--white);
 }
 
-.is-current h4 {
-  align-self: center;
-  margin: 0;
-  font: 700 1.375rem/1 var(--display);
-  color: var(--gold-light);
+.is-current::before {
+  margin-left: var(--gutter);
+  font-size: 1.25rem;
 }
 
-.is-current::before,
-.is-current .resting,
-.is-current .match-head {
+.is-current h4 {
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-stretch: var(--title);
   color: var(--gold-light);
 }
 
 .rotations .is-current .pitches {
   grid-column: 1 / -1;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+}
+
+.rotations[data-terrains] .is-current .pitches > :nth-child(n) {
+  padding: 0;
+  border: 0;
+}
+
+.is-current .match-head {
+  min-height: 38px;
+  padding-inline: var(--gutter);
+  color: var(--white);
+}
+
+.is-current .match-teams {
+  gap: 2px;
+}
+
+.rotation.is-current .team {
+  min-height: 58px;
+  padding-left: var(--gutter);
+  background: var(--team);
+  color: var(--on-team);
+  font-size: 1.375rem;
+  font-weight: 700;
+  font-stretch: 96%;
+}
+
+/* L'aplat est déjà le maillot. */
+.is-current .shirt,
+.counter .shirt {
+  display: none;
+}
+
+.is-current .match-link .team-score,
+.is-current .team-score {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 76px;
+  background: var(--navy-dark);
+  color: var(--white);
+  font-size: 2rem;
+  font-weight: 800;
+  font-stretch: var(--title);
+}
+
+.is-current .match-link[data-state="todo"] .team-score {
+  color: var(--ring);
+  font-weight: 400;
+}
+
+.is-current .resting,
+.is-current .match-half,
+.is-current .match-free {
+  grid-column: 1 / -1;
+  padding-inline: var(--gutter);
+  color: var(--ring);
 }
 
 .is-current .resting {
-  grid-column: 1 / -1;
+  margin-top: 12px;
 }
 
 .is-current .match-half {
-  color: var(--ink);
+  padding-top: 8px;
 }
 
-.is-current .match-head,
-.is-current .state,
-.is-current .resting {
+.is-current :is(.match-head, .state, .resting, .match-free, .match-half) {
   font-size: 0.9375rem;
 }
 
-.is-current .team {
-  min-height: 52px;
-  padding-inline: 14px;
-  font-size: 1.5rem;
-}
-
-.is-current .team-score {
-  min-width: 68px;
-  margin-right: -14px;
-  font-size: 2.5rem;
-}
-
 .is-current .match-free {
-  min-height: 48px;
-  border-color: var(--ink-soft);
-  color: var(--gold-light);
+  margin-top: 12px;
 }
 
 /* ============================================================
    7. Écran : saisie d'une mi-temps
    ============================================================ */
 
+main:has(.scoring) {
+  display: flex;
+}
+
 .scoring {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-block: 8px 0;
+  padding-block: 0;
 }
 
 .scoring-head {
-  margin-top: -8px;
-  padding-block: 8px 12px;
   display: grid;
-  grid-template-columns: var(--touch) minmax(0, 1fr) auto;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
   align-items: center;
+  height: 64px;
+  padding-bottom: 6px;
 }
 
 .scoring-head h1 {
-  font-size: 1.75rem;
+  font-size: 1.375rem;
 }
 
 .scoring-head .hint {
@@ -1452,11 +1691,23 @@ h2 + .hint {
   font-size: 1rem;
 }
 
+.scoring-head .state[data-state="live"] {
+  padding: 5px 10px;
+}
+
+.scoring-head .state[data-state="done"] {
+  padding: 5px 10px;
+  background: var(--white);
+  color: var(--navy);
+  font-weight: 700;
+}
+
 .back {
   display: grid;
   place-items: center;
+  width: var(--touch);
   height: var(--touch);
-  margin-left: calc(var(--gutter) * -1);
+  margin-left: -16px;
   color: inherit;
 }
 
@@ -1471,60 +1722,96 @@ h2 + .hint {
   stroke-width: 3;
 }
 
-/* Un aplat par équipe, de part et d'autre de la ligne médiane. */
+/* Deux camps, qui prennent toute la hauteur. */
 .counters {
+  flex: 1;
   display: grid;
-  margin-top: -12px;
+  grid-auto-rows: 1fr;
+  max-height: 680px;
   margin-inline: calc(var(--gutter) * -1);
 }
 
+/* Le « + » est une dalle, sous le pouce ; le « − », qui corrige, reste à l'écart. */
 .counter {
+  position: relative;
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr) 84px;
-  align-items: center;
-  padding: 8px var(--gutter) 16px;
-  border-top: 4px solid var(--white); /* sépare aussi une équipe noire de la tête marine */
+  grid-template: 56px minmax(100px, 1fr) / calc(76px + var(--gutter)) minmax(0, 1fr) minmax(120px, 34%);
   background: var(--team);
   color: var(--on-team);
+}
+
+/* Tous deux bordés de blanc : une équipe noire se détache de l'en-tête marine. */
+.counter {
+  border-top: 3px solid var(--white);
 }
 
 .counter h2 {
   grid-column: 1 / -1;
   min-width: 0;
+  letter-spacing: 0;
 }
 
 .counter .team {
-  justify-content: center;
-  padding: 0;
-  font-size: 1.75rem;
+  height: 56px;
+  padding-inline: var(--gutter);
+  font-size: 1.5rem;
   font-weight: 800;
-  text-transform: none;
+  font-stretch: 100%;
 }
 
 .score {
-  font: 800 clamp(5.5rem, 17dvh, 8.5rem)/0.9 var(--display);
+  align-self: center;
+  pointer-events: none; /* son rebond (nudge) déborde un instant sur la touche + */
+  font-size: clamp(5.5rem, 19dvh, 9.5rem);
+  font-weight: 800;
+  font-stretch: 100%;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 0.8;
   text-align: center;
 }
 
+.score[data-wide] {
+  font-stretch: 66%;
+}
+
 .step {
-  height: 84px;
-  padding: 0 0 6px;
-  border: 3px solid var(--on-team);
-  border-radius: 10px;
+  align-self: end;
+  height: 76px;
+  margin: 0 0 16px var(--gutter);
+  padding: 0;
+  border: 2px solid var(--on-team);
+  border-radius: var(--radius);
   background: transparent;
-  font: 700 3.75rem/1 var(--display);
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1;
   user-select: none;
   -webkit-user-select: none;
 }
 
 .step:last-child {
+  align-self: stretch;
+  height: auto;
+  margin: 0 var(--gutter) 16px 0;
+  padding-bottom: 14px;
+  border: 0;
   background: var(--on-team);
   color: var(--team);
+  box-shadow: inset 0 -10px 0 color-mix(in srgb, var(--team) 38%, var(--on-team));
+  font-size: min(7rem, 13dvh);
+  font-weight: 600;
 }
 
-.step:active:not(:disabled) {
-  scale: 0.94;
+/* La touche s'enfonce. */
+.step:last-child:active:not(:disabled) {
+  padding: 6px 0 0;
+  box-shadow: inset 0 4px 0 color-mix(in srgb, var(--team) 38%, var(--on-team));
+}
+
+.step:first-of-type:active:not(:disabled) {
+  background: var(--on-team);
+  color: var(--team);
 }
 
 .step:disabled {
@@ -1542,12 +1829,38 @@ h2 + .hint {
   outline-color: var(--on-team);
 }
 
+/* Validée : plus rien à toucher, le score occupe le camp. */
+[data-locked] .step {
+  position: absolute;
+  bottom: 0;
+  width: 76px;
+  height: 76px;
+  margin: 0;
+  visibility: hidden;
+}
+
+[data-locked] .score {
+  grid-column: 1 / -1;
+  justify-self: end;
+  padding-right: var(--gutter);
+  font-size: clamp(7rem, 24dvh, 12rem);
+}
+
+/* Une seule ligne tant que l'on saisit : un prénom long ne doit pas déplacer les touches. */
 .author {
-  text-align: center;
+  padding-top: 12px;
+  font-size: 0.9375rem;
+}
+
+.author:not([data-done]) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .scoring .actionbar {
   margin-top: auto;
+  border: 0;
 }
 
 .button-row {
@@ -1560,53 +1873,99 @@ h2 + .hint {
   padding-inline: 8px;
 }
 
+/* Téléphone couché : les deux camps côte à côte, tout tient sans défiler. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .counters {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .counter {
+    grid-template-rows: 44px minmax(84px, 1fr);
+    --gutter: 16px;
+  }
+
+  .counter:first-child {
+    padding-left: max(0px, var(--edge) - 16px);
+  }
+
+  .counter:last-child {
+    padding-right: max(0px, var(--edge) - 16px);
+    border-left: 3px solid var(--white);
+  }
+
+  .counter .team {
+    height: 44px;
+  }
+
+  .step {
+    margin-bottom: 8px;
+  }
+
+  .step:last-child {
+    margin-bottom: 8px;
+    font-size: 4rem;
+  }
+
+  .score,
+  [data-locked] .score {
+    font-size: 5.5rem;
+  }
+
+  .author {
+    padding-top: 4px;
+  }
+
+  .scoring .actionbar {
+    padding-top: 8px;
+  }
+}
+
 /* ============================================================
    8. Écran : classements
    ============================================================ */
 
-.standings,
-.standing {
+.standings {
   display: grid;
-  gap: 32px;
+  gap: 36px;
 }
 
-.standing {
-  gap: 4px;
+.standing-head .hint {
+  margin-top: 2px;
+  font-size: 0.875rem;
 }
 
-.standings > :first-child + .standing > .hint:first-child {
-  margin-top: -20px;
-}
-
-.standing table,
-.sheet table {
+.standing table {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
   font-variant-numeric: tabular-nums;
 }
 
-.standing table,
-.sheet tbody {
-  background: var(--white);
-}
-
-.standing .hint + table {
-  margin-top: 6px;
+.standing table {
+  margin-top: 8px;
+  border-top: 3px solid var(--ink);
 }
 
 /* Tableau de journal : une ligne par équipe, des colonnes de chiffres calées à droite, un filet entre les
-   lignes. Seule la colonne qui classe est teintée. Le nom prend la place que laissent les chiffres. */
+   lignes. Seule la colonne qui classe est en gras. Le nom prend la place que laissent les chiffres. */
 .standing .col-rank {
   width: 1.625rem;
 }
 
+.standing .form-cell {
+  padding-left: 11px;
+}
+
+.standing .col-form {
+  width: 3.5rem;
+}
+
 .standing .col-1 {
-  width: 1rem;
+  width: 1.125rem;
 }
 
 .standing .col-2 {
-  width: 1.4375rem;
+  width: 1.5rem;
 }
 
 .standing .col-diff {
@@ -1615,7 +1974,7 @@ h2 + .hint {
 
 .standing .col-average,
 .standing [data-scope="firsts"] .col-rank + col + col {
-  width: 2.5rem;
+  width: 2.375rem;
 }
 
 .standing td,
@@ -1630,10 +1989,16 @@ h2 + .hint {
 }
 
 .standing thead th {
-  height: 34px;
-  background: var(--navy);
-  color: var(--white);
-  font: 700 0.9375rem/1 var(--display);
+  height: 30px;
+  border-bottom: 1px solid var(--ink);
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-stretch: var(--narrow);
+}
+
+.standing thead th:nth-child(2) {
+  padding-left: 7px;
 }
 
 .standing abbr {
@@ -1645,34 +2010,63 @@ h2 + .hint {
 }
 
 .standing tbody td {
-  height: 44px;
-  font: 700 1.125rem/1 var(--display);
+  height: 48px;
+  font-size: 0.9375rem;
+  font-weight: 500; /* lisible en plein jour, sans rivaliser avec le nom et la colonne qui classe */
+  font-stretch: 75%;
 }
 
 .standing tbody .rank {
-  padding-right: 5px;
-  color: var(--gold-dark);
-  font-size: 1.25rem;
-  font-weight: 800;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  text-align: center;
+  font-weight: 400;
 }
 
-.standing .key {
-  padding-right: 4px;
+/* Forme : un disque vert, un petit point gris ou un anneau rouge. Quatre par ligne, puis une seconde ligne. */
+.form {
+  display: grid;
+  grid-template-columns: repeat(4, 8px);
+  justify-content: end;
+  gap: 4px 2px;
+  direction: ltr;
+}
+
+.dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  overflow: visible;
+}
+
+.dot[data-outcome="won"] {
+  fill: #157a38;
+}
+
+.dot[data-outcome="drawn"] {
+  fill: #5b6678;
+}
+
+.dot[data-outcome="lost"] {
+  fill: none;
+  stroke: #c01122;
+  stroke-width: 2;
+}
+
+.rules .dot {
+  display: inline-block;
+  margin-right: 2px;
 }
 
 .standing thead .key {
-  color: var(--gold-light);
-}
-
-.standing tbody .key {
-  background: var(--ring);
-  font-size: 1.3125rem;
+  color: var(--ink);
   font-weight: 800;
 }
 
-/* Quatre caractères : 1,75. */
-.standing [data-scope="all"] tbody .key {
+.standing tbody .key {
   font-size: 1.1875rem;
+  font-weight: 800;
+  font-stretch: 88%;
 }
 
 .standing td:last-child,
@@ -1683,28 +2077,55 @@ h2 + .hint {
 .standing-team {
   display: flex;
   align-items: center;
-  padding-right: 3px;
-  font: 700 1.0625rem/1.15 var(--display);
+  padding-left: 7px;
+  font-size: 1rem;
+  font-weight: 700;
+  font-stretch: 75%;
 }
 
 .standing-team > span {
   white-space: pre;
 }
 
-/* La couleur de l'équipe, cernée pour que les teintes claires se détachent du blanc. */
-.standing-team::before {
-  content: "";
-  flex: none;
-  width: 12px;
-  height: 26px;
-  margin-right: 5px;
-  border: 1px solid rgb(0 0 0 / 0.35);
-  border-radius: 3px;
-  background: var(--team);
+.standing-team .shirt {
+  margin-right: 6px;
 }
 
-/* Petit téléphone : le tableau va d'un bord à l'autre, les noms y gagnent leur place. */
-@media screen and (max-width: 479px) {
+/* Téléphone : le tableau va d'un bord à l'autre, les noms y gagnent leur place. « Général » a déjà la moyenne
+   en plus : la forme n'y tiendrait qu'en coupant les noms, elle s'affiche à partir de 740 px et sur le PDF. */
+@media screen and (max-width: 739px) {
+  .standing [data-scope="all"] :is(.col-form, th:last-child, .form-cell) {
+    display: none;
+  }
+
+  .standing [data-scope="all"] :is(th, td):nth-last-child(2) {
+    padding-right: 6px;
+  }
+
+  .standing [data-scope="all"] tbody .key {
+    font-size: 1.0625rem;
+  }
+
+  .standing-team {
+    font-stretch: 72%;
+  }
+
+  .standing [data-scope="all"] .col-diff {
+    width: 2.375rem;
+  }
+
+  .standing [data-scope="firsts"] .col-1 {
+    width: 0.9375rem;
+  }
+
+  .standing [data-scope="firsts"] .col-2 {
+    width: 1.3125rem;
+  }
+
+  .standing [data-scope="firsts"] .col-diff {
+    width: 1.75rem;
+  }
+
   .standing table {
     width: calc(100% + 2 * var(--gutter));
     margin-inline: calc(var(--gutter) * -1);
@@ -1712,13 +2133,41 @@ h2 + .hint {
 }
 
 /* « Noisy-le-Grand 2 » tient en entier à 360 px. */
-@media screen and (max-width: 379px) {
+@media screen and (max-width: 389px) {
   .standing-team {
-    font-size: 1rem;
+    padding-left: 5px;
+    font-size: 0.9375rem;
+    font-stretch: 66%;
+  }
+
+  .standing-team .shirt {
+    width: 22px;
+    height: 19px;
+    margin-right: 4px;
+  }
+
+  .standing .shirt::after {
+    font-size: 0.6875rem;
+  }
+
+  .standing .col-rank {
+    width: 1.25rem;
+  }
+
+  .standing [data-scope] .col-1 {
+    width: 0.875rem;
   }
 }
 
-@media screen and (min-width: 480px) {
+@media screen and (min-width: 740px) {
+  .standing .col-form {
+    width: 4.25rem;
+  }
+
+  .standing .col-rank {
+    width: 2.25rem;
+  }
+
   .standing .col-1 {
     width: 2.25rem;
   }
@@ -1733,21 +2182,14 @@ h2 + .hint {
     width: 3.5rem;
   }
 
-  .standing .key {
-    padding-right: 10px;
-  }
-
-  .standing [data-scope="all"] tbody .key {
-    font-size: 1.3125rem;
-  }
-
   .standing td:last-child,
   .standing th:last-child {
     padding-right: 12px;
   }
 
   .standing-team {
-    font-size: 1.25rem;
+    font-size: 1.125rem;
+    font-stretch: 90%;
   }
 }
 
@@ -1755,12 +2197,12 @@ h2 + .hint {
   display: grid;
   gap: 10px;
   color: var(--ink-soft);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
 
 .rules b {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--ink);
 }
 
@@ -1768,8 +2210,7 @@ h2 + .hint {
   display: grid;
   gap: 2px;
   margin-top: -6px;
-  padding-left: 12px;
-  border-left: 4px solid var(--gold);
+  color: var(--ink);
 }
 
 /* ============================================================
@@ -1778,11 +2219,12 @@ h2 + .hint {
 
 .results {
   display: grid;
-  gap: 20px;
+  gap: 24px;
 }
 
 .results-head .hint {
-  margin-top: 4px;
+  margin-top: 8px;
+  font-size: 0.9375rem;
 }
 
 .save {
@@ -1810,7 +2252,8 @@ h2 + .hint {
   width: auto;
   min-width: min-content;
   padding: 4px 8px;
-  font-size: 1.1875rem;
+  font-size: 1rem;
+  font-stretch: 84%;
 }
 
 /* Trois boutons : le plus court prend juste sa place. */
@@ -1819,120 +2262,127 @@ h2 + .hint {
   flex-basis: auto;
 }
 
+/* Une ligne par match : le score au centre, les équipes de part et d'autre. */
 .sheets {
-  display: grid;
-  gap: 22px;
+  border-top: 3px solid var(--ink);
 }
 
-.sheet th,
-.sheet td {
-  padding: 0;
+.sheet {
+  position: relative;
+  padding-block: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet-number,
+.sheet-halves,
+.sheet-notes {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
   text-align: center;
 }
 
-.sheet thead th {
-  width: 64px;
-  padding-block: 6px;
-  background: var(--navy);
-  color: var(--white);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.2;
-  vertical-align: middle;
+.sheet-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 70px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
 }
 
-.sheet thead th:first-child {
-  width: auto;
-  padding-left: 10px;
-  text-align: left;
+.sheet-team .team {
+  font-size: 1rem;
+  font-weight: 400;
+  font-stretch: 72%;
 }
 
-.sheet-number {
-  font: 800 1.625rem/1 var(--display);
-}
-
-.sheet .team {
-  min-height: 46px;
-}
-
-.sheet tbody td {
-  height: 46px;
-  border: 1px solid var(--line);
-  background: var(--white);
-  font: 700 1.625rem/1 var(--display);
-}
-
-.sheet tbody tr > * {
-  border-top: 2px solid var(--paper);
-}
-
-/* Total sur fond sombre : le match est terminé, le résultat peut être recopié. */
-.sheet tbody .total {
-  font-size: 1.875rem;
+.sheet-team[data-outcome="won"] .team {
   font-weight: 800;
 }
 
-.sheet tbody .total[data-state="done"] {
-  background: var(--navy);
-  color: var(--white);
+/* À gauche, le maillot est du côté du score. */
+.sheet-team[data-side="a"] .team {
+  justify-content: flex-end;
 }
 
-/* Score pas encore validé : il peut changer, il ne se recopie pas. */
-.sheet tbody td[data-state="live"] {
-  color: var(--blue-dark);
+.sheet-team[data-side="a"] .shirt {
+  order: 1;
+  margin: 0 0 0 7px;
 }
 
-.sheet tbody td[data-state="todo"] {
-  color: var(--ink-soft);
-}
-
-.sheet tbody .unplayed {
-  background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--line) 5px 6px);
-}
-
-.sheet tfoot td {
-  padding-top: 4px;
-}
-
+/* Total sur fond marine : le match est terminé, le résultat peut être recopié. */
+.total,
 .pending {
-  color: var(--ink-soft);
-  font-size: 0.8125rem;
-  font-weight: 600;
+  display: grid;
+  place-items: center;
+  height: 36px;
   white-space: nowrap;
 }
 
+.total {
+  background: var(--navy);
+  color: var(--white);
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-stretch: 84%; /* 28 – 14 */
+  font-variant-numeric: tabular-nums;
+}
+
+.pending {
+  font-size: 0.875rem;
+}
+
 .pending[data-state="live"] {
-  color: var(--blue-dark);
+  background: var(--gold-light);
+  font-weight: 700;
+}
+
+.pending[data-state="todo"] {
+  color: var(--ink-soft);
+}
+
+.sheet-halves {
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .sheet-notes {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  margin-top: 6px;
-  color: var(--ink-soft);
-  font-size: 0.875rem;
+  justify-content: center;
+  gap: 0 10px;
 }
 
-.sheet-notes .match-half {
-  margin-top: 0;
-  color: var(--ink);
+@media screen and (max-width: 389px) {
+  .sheet-line {
+    grid-template-columns: minmax(0, 1fr) 66px minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  .sheet-team .team {
+    font-size: 0.9375rem;
+    font-stretch: 68%;
+  }
+
+  .sheet-team .shirt {
+    width: 24px;
+    height: 21px;
+  }
 }
 
 /* ============================================================
    10. Écran : partage
    ============================================================ */
 
-.share,
-.share-qr,
-.share-link {
+.share {
   display: grid;
-  gap: 16px;
+  gap: 24px;
 }
 
 .share-link {
-  gap: 8px;
+  display: grid;
+  gap: 10px;
 }
 
 .share-buttons {
@@ -1949,10 +2399,9 @@ h2 + .hint {
 }
 
 .share-url {
-  padding: 12px 14px;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--white);
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+  font-weight: 600;
   overflow-wrap: anywhere;
   user-select: all;
   -webkit-user-select: all;
@@ -1963,17 +2412,35 @@ h2 + .hint {
 }
 
 .plateau-name {
-  font: 700 1.25rem/1.2 var(--display);
+  margin-top: 5px;
+  color: var(--ring);
+  font-size: 0.9375rem;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
-.share-qr .qr {
-  border-radius: var(--radius);
+/* Le code : une affiche, blanche sur le marine. */
+.share .page-head {
+  padding-bottom: 20px;
+}
+
+.share-qr {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  margin-top: -24px;
+  background: linear-gradient(var(--navy), var(--navy)) 0 0 / 100% 320px no-repeat;
+  margin-inline: calc(var(--gutter) * -1);
+  padding-inline: var(--gutter);
 }
 
 .qr {
   height: 300px;
   background: var(--white);
+}
+
+.share-qr .button {
+  margin-top: 28px;
 }
 
 .qr svg {
@@ -1997,18 +2464,16 @@ h2 + .hint {
   height: 100vh;
   height: 100dvh;
   max-height: none;
-  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
-  border-radius: 0;
+  margin: 0;
+  padding: calc(16px + env(safe-area-inset-top)) var(--gutter) calc(16px + env(safe-area-inset-bottom));
   background: var(--white);
 }
 
 .qr-full {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  justify-items: center;
   gap: 12px;
   height: 100%;
-  text-align: center;
 }
 
 .qr-full .qr {
@@ -2050,7 +2515,7 @@ h2 + .hint {
 
 @media (min-width: 700px) {
   :root {
-    --gutter: 24px;
+    --gutter: max(24px, var(--edge));
   }
 
   .button {
@@ -2067,32 +2532,56 @@ h2 + .hint {
 
   .clubs {
     grid-template-columns: 1fr 1fr;
+    gap: 28px 24px;
   }
 
   .club:first-child {
     grid-column: 1 / -1;
   }
 
+  .club:not(:first-child) h2 {
+    margin-inline: 0;
+  }
+
   .series-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* Côte à côte seulement si « Noisy-le-Grand 1 » y tient en entier. */
+    grid-template-columns: repeat(auto-fit, minmax(356px, 1fr));
+    gap: 32px;
   }
 
   .rotation.is-current {
-    margin-inline: -12px;
-    padding-inline: 12px;
-  }
-
-  .matches .series-list {
-    column-gap: 40px;
-  }
-
-  .sheet thead th {
-    width: 110px;
+    margin-inline: 0;
   }
 
   .share-link,
   .share-qr {
     max-width: 480px;
+  }
+
+  .share-qr {
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+
+  .hero h1 {
+    font-size: 3.5rem;
+  }
+}
+
+@media (min-width: 801px) {
+  .pitch-line,
+  .club:first-child h2 {
+    margin-inline: 0;
+  }
+
+  .counters {
+    margin-inline: calc(50% - 50vw);
+  }
+
+  .actionbar {
+    margin-inline: calc(50% - 50vw);
+    padding-inline: calc(50vw - 50%);
   }
 }
 
@@ -2107,11 +2596,8 @@ h2 + .hint {
 
 @media print {
   :root {
-    --paper: #fff;
     --ink: #000;
-    --ink-soft: #000;
-    --gold-dark: #000;
-    --gold: #999;
+    --ink-soft: #333;
     --line: #999;
   }
 
@@ -2146,119 +2632,94 @@ h2 + .hint {
     display: block;
   }
 
-  /* Le blason à gauche du titre, en image de contenu : il s'imprime même sans les arrière-plans. */
+  /* L'en-tête de la feuille : le blason, le plateau, l'heure. Le blason est une image de contenu : il
+     s'imprime même sans les arrière-plans. */
   .print-title {
     display: grid;
     grid-template-columns: auto 1fr;
     align-items: center;
-    column-gap: 4mm;
+    column-gap: 5mm;
+    padding-bottom: 3mm;
+    border-bottom: 1mm solid var(--navy);
   }
 
   .print-title svg {
     clip-path: ellipse(48.7% 48.75%);
-    width: 11mm;
-    height: 13.5mm;
+    width: 15mm;
+    height: 18.5mm;
   }
 
-  .page-head,
-  .standing thead th,
-  .sheet thead th {
-    background: none;
-    color: #000;
+  .print-only h1 {
+    font-size: 1.875rem;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+
+  .print-only h1 + p {
+    margin-top: 1mm;
+    font-size: 1.0625rem;
   }
 
   .page-head {
     margin: 0;
     padding: 0;
-    border: 0;
-  }
-
-  .standing thead th {
-    height: 6mm;
-    border-bottom: 0.4mm solid #000;
-  }
-
-  .standing thead .key {
+    background: none;
     color: #000;
-  }
-
-  .sheet thead th:first-child {
-    padding-left: 0;
   }
 
   .page-head .hint {
-    color: #000;
-  }
-
-  .print-only h1 {
-    font-size: 2rem;
-    text-transform: none;
-    overflow-wrap: anywhere;
-  }
-
-  .results-head {
-    margin-top: 4mm;
-    break-inside: avoid;
-    break-after: avoid;
-  }
-
-  .print-only > h2 {
-    margin-top: 4mm;
+    margin: 0;
+    color: var(--ink-soft);
   }
 
   .print-only > h2,
   .results-head h1 {
-    font-size: 1.625rem;
+    font-size: 1.5rem;
   }
 
-  .standing h2 {
-    font-size: 1.375rem;
-    text-transform: none;
+  .print-only > h2 {
+    margin-top: 5mm;
   }
 
-  .standing h2 + .hint {
-    margin-top: 0;
+  .results-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-top: 6mm;
+    break-inside: avoid;
+    break-after: avoid;
   }
 
-  /* Équipe : nom en noir, sa couleur dans une pastille. */
-  .team {
-    position: relative;
-    display: block;
-    min-height: 0;
-    padding: 0 0 0 5.5mm;
-    background: none;
-    color: #000;
-    text-align: left;
+  .standing-head h2 {
+    font-size: 1.125rem;
   }
 
-  .team::before {
-    content: "";
-    position: absolute;
-    top: 0.6mm;
-    left: 0;
-    width: 3.5mm;
-    height: 3.5mm;
-    border: 0.2mm solid #000;
-    border-radius: 0.8mm;
-    background: var(--team);
+  .shirt {
+    width: 5mm;
+    height: 4.4mm;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
 
-  .team .team-name {
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .shirt::after {
+    padding-top: 0.3mm;
+    font-size: 6.5pt;
   }
 
   .print-standings {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 3mm 8mm;
-    margin-top: 1mm;
+    gap: 4mm 8mm;
+    margin-top: 2mm;
   }
 
   .standing {
     align-content: start;
+  }
+
+  .standing table {
+    margin-top: 1mm;
+    border-top-width: 0.6mm;
   }
 
   .standing tr,
@@ -2266,48 +2727,41 @@ h2 + .hint {
     break-inside: avoid;
   }
 
+  .standing thead th {
+    height: 5mm;
+    font-size: 0.875rem;
+  }
+
   .standing tbody td {
-    height: 5.6mm;
+    height: 6.2mm;
   }
 
   .standing .col-1 {
-    width: 1.375rem;
+    width: 1.0625rem;
   }
 
   .standing .col-2 {
-    width: 1.875rem;
+    width: 1.5rem;
   }
 
   .standing .col-diff {
-    width: 2.375rem;
-  }
-
-  .standing tbody .key {
-    background: none;
+    width: 1.875rem;
   }
 
   /* Rien à toucher sur le papier : un nom long y passe à la ligne plutôt que d'être coupé. */
-  .standing-team {
-    position: relative;
-    display: block;
-    padding: 0.4mm 2mm 0.4mm 4.6mm;
-  }
-
-  .standing-team .team-name {
+  .team > span,
+  .standing-team > span {
     white-space: normal;
-    overflow-wrap: anywhere;
   }
 
-  .standing-team::before {
-    position: absolute;
-    top: 0.7mm;
-    left: 0;
-    width: 3.5mm;
-    height: 3.5mm;
-    border: 0.2mm solid #000;
-    border-radius: 0.8mm;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+  .team > span:last-child:not(.team-name),
+  .standing-team > span:last-child:not(.team-name) {
+    margin-left: 0.25em;
+  }
+
+  .team .team-name,
+  .standing-team .team-name {
+    overflow-wrap: anywhere;
   }
 
   .rules {
@@ -2331,16 +2785,15 @@ h2 + .hint {
   .sheets {
     display: block;
     margin-top: 2mm;
+    border-top-width: 0.6mm;
     orphans: 1;
     widows: 1;
   }
 
   .sheet {
     display: inline-block;
-    width: calc(50% - 5mm);
-    margin-bottom: 3mm;
-    padding-top: 1mm;
-    border-top: 0.4mm solid #000;
+    width: calc(50% - 4.6mm);
+    padding-block: 1.6mm;
     vertical-align: top;
     break-inside: avoid;
   }
@@ -2349,65 +2802,56 @@ h2 + .hint {
     margin-right: 8mm;
   }
 
-  .sheet thead th {
-    width: 15mm;
-    padding-block: 0 0.6mm;
-  }
-
-  .sheet-number {
-    font-size: 1.375rem;
-  }
-
-  .sheet .team {
+  .sheet-line {
+    grid-template-columns: minmax(0, 1fr) 17mm minmax(0, 1fr);
+    gap: 2mm;
     min-height: 0;
   }
 
-  .sheet tbody td,
-  .sheet tbody .total,
-  .sheet tbody .total[data-state="done"] {
-    height: 6mm;
+  .sheet-team .team {
+    min-height: 0;
+    font-size: 1.0625rem;
+  }
+
+  .total,
+  .pending {
+    height: 6.4mm;
+    border: 0.3mm solid #000;
     background: none;
     color: #000;
-    font-size: 1.3125rem;
+    font-size: 1.1875rem;
   }
 
-  .sheet tbody tr:first-child > th {
-    border-top: 0;
-  }
-
-  .sheet tbody td,
-  .sheet tbody tr + tr > th {
-    border-top: 1px solid var(--line);
-  }
-
-  .sheet tbody .unplayed {
-    background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--line) 5px 6px);
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-
-  .sheet tbody td[data-state="live"],
-  .pending[data-state="live"] {
-    color: #000;
-  }
-
-  .sheet tfoot td {
-    padding-top: 0.4mm;
-  }
-
-  /* Le tiret suffit. */
-  .pending[data-state="todo"] {
-    display: none;
-  }
-
-  .sheet-notes {
-    margin-top: 0.6mm;
+  .pending {
+    border-color: var(--line);
     font-size: 0.875rem;
   }
 
+  .sheet-halves {
+    margin-top: 0.8mm;
+    font-size: 0.9375rem;
+  }
+
+  .sheet-number,
+  .sheet-notes {
+    font-size: 0.8125rem;
+  }
+
   .sheet-notes .match-half {
-    padding: 0;
-    background: none;
     font-size: inherit;
+  }
+
+  .standing .col-form {
+    width: 3.625rem;
+  }
+
+  .dot {
+    width: 1.8mm;
+    height: 1.8mm;
+  }
+
+  .form {
+    grid-template-columns: repeat(4, 1.8mm);
+    gap: 0.4mm;
   }
 }

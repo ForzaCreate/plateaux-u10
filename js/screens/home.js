@@ -3,16 +3,19 @@
 import { app, ignoreTaps, show, showToast } from "../app.js";
 import { deletePlateau, forgetPlateau, isDeleted, isLocalMode, myPlateaux, userMessage } from "../store.js";
 import { escapeHtml as esc, formatTime } from "../ui-helpers.js";
-import { confirmDialog } from "./common.js";
+import { clubNames, confirmDialog, splitTitle } from "./common.js";
 
 export function renderHome() {
   const items = myPlateaux().map((item) => {
     const { id, label, createdAt, leftover } = item;
+    const { day, clubs } = splitTitle(label);
+    const [, prefix, date, year] = day.match(/^(.*?)([\d/]+)\/(\d+)$/);
     return `
       <li>
         <a class="plateau-link" href="#/p/${esc(id)}/matchs">
-          <strong>${esc(label)}</strong>
-          <span>Créé à ${formatTime(createdAt)}${leftover ? ", sur ce téléphone seulement" : ""}</span>
+          <strong class="plateau-date"><span class="visually-hidden">${esc(prefix)}</span><b>${date}</b><wbr /><span class="year"><i>/</i>${year}</span></strong><span class="visually-hidden"> – </span>
+          <strong class="plateau-clubs">${clubNames(clubs)}</strong>
+          <span class="plateau-meta">Créé à ${formatTime(createdAt)}${leftover ? ", sur ce téléphone seulement" : ""}</span>
         </a>
         ${renderRemove(item)}
       </li>`;
@@ -20,12 +23,12 @@ export function renderHome() {
   return `
     <section class="hero" data-size="${items.length > 0 ? "short" : "tall"}">
       <div class="page">
-        <h1>Plateau EDR</h1>
+        <h1>Plateau <span class="nowrap">EDR</span></h1>
         <p>Choisissez les équipes, l’appli prépare les rencontres.</p>
-        <a class="button button-primary" href="#/nouveau">Nouveau plateau</a>
       </div>
+      <a class="kickoff" href="#/nouveau"><span>Nouveau plateau</span></a>
     </section>
-    <section class="page">
+    <section class="page home">
       <h2>Mes plateaux</h2>
       ${
         items.length > 0

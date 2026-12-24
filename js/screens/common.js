@@ -12,14 +12,27 @@ import { contrastColor, escapeHtml as esc, halfState, plateauName } from "../ui-
 export const teamStyle = (color) => `--team:${esc(color)};--on-team:${contrastColor(color)}`;
 
 // Un nom long est coupé, mais jamais le numéro qui distingue les deux équipes du club.
+// Au-delà, le nom passe à la coupe la plus étroite de la police.
+const LONG_NAME = 14;
+
 export function teamName({ name, num }) {
   const suffix = name.endsWith(` ${num}`) ? ` ${num}` : "";
   const club = suffix ? name.slice(0, -suffix.length) : name;
-  return `<span class="team-name">${esc(club)}</span>${suffix && `<span>${suffix}</span>`}`;
+  return `<span class="team-name" ${club.length > LONG_NAME ? "data-long" : ""}>${esc(club)}</span>${suffix && `<span>${suffix}</span>`}`;
 }
 
+// Le maillot : la marque d'une équipe partout dans l'appli. Son numéro est posé en CSS (data-num) : le nom,
+// à côté, le dit déjà en toutes lettres.
+export const JERSEY = {
+  body: "M17.5 3 7 7.5 1 19l8.5 4.5L13 19v23h24V19l3.5 4.5L49 19 43 7.5 32.5 3Q25 9.5 17.5 3Z",
+  collar: "M17.5 3Q25 9.5 32.5 3l2.6 1.1Q25 14 14.9 4.1Z",
+};
+
+export const shirt = ({ name, num }) => `
+  <span class="shirt" ${name.endsWith(` ${num}`) ? `data-num="${esc(num)}"` : ""} aria-hidden="true"><svg viewBox="0 0 50 44"><path d="${JERSEY.body}" /></svg></span>`;
+
 export const teamBar = (team, score = "") =>
-  `<span class="team" style="${teamStyle(team.color)}">${teamName(team)}${score}</span>`;
+  `<span class="team" style="${teamStyle(team.color)}">${shirt(team)}${teamName(team)}${score}</span>`;
 
 export const teamsOf = (fixture, teams) => [fixture.a, fixture.b].map((id) => teams.find((team) => team.id === id));
 
@@ -77,7 +90,25 @@ export const leftoverNotice = (plateau) =>
 
 export const matchesUrl = () => `#/p/${esc(app.route.id)}/matchs`;
 
-export const plateauTitle = (plateau) => `<p class="plateau-name">${esc(plateauName(plateau))}</p>`;
+// « Plateau du 24/12/2026 – Noisy-le-Grand, Neuilly » : la date et les clubs, pour les présenter séparément.
+export function splitTitle(label) {
+  const [day, ...clubs] = label.split(" – ");
+  return { day, clubs: clubs.join(" – ") };
+}
+
+// Le nom d'un club passe entier à la ligne : « Noisy-le-Grand » ne se coupe pas sur ses traits d'union.
+export const clubNames = (clubs) =>
+  clubs
+    .split(/(?<=,) /)
+    .map((name) => `<span class="club-name">${esc(name)}</span>`)
+    .join(" ");
+
+export const plateauTitle = (plateau) => `<p class="plateau-name">${titleText(plateau)}</p>`;
+
+export function titleText(plateau) {
+  const { day, clubs } = splitTitle(plateauName(plateau));
+  return `${esc(day)} – ${clubNames(clubs)}`;
+}
 
 // Le terrain vu de dessus, à l'échelle : 100 m entre les lignes d'essai (x = 8 à 108), en-buts de 8 m, lignes
 // tiretées des 5 et des 10 m, pleines des 22 et médiane. Le ballon avance de l'une à l'autre avec les
@@ -88,7 +119,7 @@ export function pitchLine(done, total) {
   return `
     <div class="pitch-line" aria-hidden="true">
       <svg viewBox="0 0 116 20" preserveAspectRatio="none">
-        <rect width="116" height="20" />
+        <rect class="gained" width="${ball}" height="20" />
         ${[8, 30, 58, 86, 108].map((x) => line(x)).join("")}${[13, 48, 68, 103].map((x) => line(x, true)).join("")}
       </svg>
       <span class="ball" style="--ball:${((100 * ball) / 116).toFixed(1)}%"></span>

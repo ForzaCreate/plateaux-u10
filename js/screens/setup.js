@@ -22,6 +22,7 @@ import {
   setFixtureChoice,
 } from "../ui-helpers.js";
 import {
+  JERSEY,
   confirmDialog,
   fieldMinutes,
   halfMinutesOf,
@@ -170,9 +171,9 @@ function renderClub(club, index) {
 
 // Le maillot de l'équipe, à sa couleur, avec son numéro dans le dos si le club en a deux.
 const renderJersey = ({ num, color }, count) => `
-  <svg class="jersey" viewBox="0 0 50 44" style="--shirt:${esc(color)};--number:${contrastColor(color)}" aria-hidden="true">
-    <path d="M17 3 6 8 1 21l9 3 2-5v23h26V19l2 5 9-3-5-13-11-5q-8 7-16 0Z" />
-    ${count > 1 ? `<text x="25" y="34">${num}</text>` : ""}
+  <svg class="jersey" viewBox="0 0 50 46" style="--shirt:${esc(color)};--number:${contrastColor(color)}" aria-hidden="true">
+    <path d="${JERSEY.body}" /><path class="collar" d="${JERSEY.collar}" />
+    ${count > 1 ? `<text x="25" y="35">${num}</text>` : ""}
   </svg>`;
 
 function renderPalette(club, index) {

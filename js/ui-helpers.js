@@ -342,6 +342,21 @@ export function plateauStandings({ config, scores }) {
   return { teams, single, excluded, tables };
 }
 
+// Forme : pour chaque équipe, l'issue (won, drawn ou lost) de ses matchs comptés dans le classement
+// « scope », dans l'ordre où ils se jouent.
+export function teamForm({ config, scores }, scope) {
+  const teams = buildTeams(config.clubs);
+  const form = new Map(teams.map((team) => [team.id, []]));
+  for (const fixture of playOrder(config)) {
+    const result = matchResult(fixture, scores);
+    if (!result || (scope === "firsts" && !countsForFirsts(fixture, teams))) continue;
+    const outcome = Math.sign(result.a - result.b);
+    form.get(fixture.a).push(["lost", "drawn", "won"][outcome + 1]);
+    form.get(fixture.b).push(["won", "drawn", "lost"][outcome + 1]);
+  }
+  return form;
+}
+
 function standingProgress(fixtures, scores) {
   if (fixtures.length === 0) return "Aucun match complet ne compte ici.";
   const done = fixtures.filter((fixture) => matchResult(fixture, scores)).length;

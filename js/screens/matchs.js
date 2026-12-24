@@ -3,8 +3,9 @@
 import { app, isOwner, refresh, showToast } from "../app.js";
 import { buildTeams } from "../fixtures.js";
 import { saveConfig, userMessage } from "../store.js";
-import { buildProgram, currentRotation, escapeHtml as esc, formatRange, plateauName, programDuration } from "../ui-helpers.js";
+import { buildProgram, currentRotation, escapeHtml as esc, formatRange, halfState, plateauName, programDuration } from "../ui-helpers.js";
 import {
+  clubNames,
   confirmDialog,
   fieldMinutes,
   halfMinutesOf,
@@ -17,6 +18,7 @@ import {
   pitchLine,
   rememberMinutes,
   renderProgram,
+  splitTitle,
   stateTag,
   teamBar,
   teamsOf,
@@ -32,10 +34,11 @@ export function renderMatches(plateau) {
     done === halves.length
       ? "Toutes les mi-temps sont validées."
       : `${done} mi-temps ${done > 1 ? "validées" : "validée"} sur ${halves.length}`;
+  const { day, clubs } = splitTitle(plateauName(plateau));
   return `
     <section class="page matches">
       <div class="page-head">
-        <h1 class="plateau-title">${esc(plateauName(plateau))}</h1>
+        <h1 class="plateau-title"><span class="day">${esc(day)}</span><span class="visually-hidden"> – </span><span class="clubs-names">${clubNames(clubs)}</span></h1>
         <div class="progress">
           <div class="hint">
             <p>${progress}</p>
@@ -100,14 +103,16 @@ export const MATCHES_ACTIONS = { editDuration };
 function renderMatchLink(fixture, pitch, halfKey, { terrains, teams }, scores) {
   const half = scores[fixture.id]?.[halfKey];
   const [a, b] = teamsOf(fixture, teams);
-  const score = (side) => `<span class="team-score">${half ? esc(half[side]) : "–"}</span>`;
+  // Validée : le score le plus haut ressort, l'autre s'efface.
+  const result = (side, other) => (half?.done && half[side] < half[other] ? "behind" : "");
+  const score = (side, other) => `<span class="team-score" data-result="${result(side, other)}" ${half?.[side] > 9 ? "data-wide" : ""}>${half ? esc(half[side]) : "–"}</span>`;
   return `
-    <a class="match match-link" id="match-${esc(fixture.id)}-${halfKey}" href="${matchesUrl()}/${esc(fixture.id)}/${halfKey}">
+    <a class="match match-link" data-state="${halfState(half)}" id="match-${esc(fixture.id)}-${halfKey}" href="${matchesUrl()}/${esc(fixture.id)}/${halfKey}">
       <span class="match-head">
         ${terrains === 2 ? `<span>Terrain ${pitch + 1}</span>` : ""}
         ${stateTag(half)}
       </span>
-      <span class="match-teams">${teamBar(a, score("a"))}${teamBar(b, score("b"))}</span>
+      <span class="match-teams">${teamBar(a, score("a", "b"))}${teamBar(b, score("b", "a"))}</span>
       ${halfNote(fixture)}
     </a>`;
 }

@@ -112,4 +112,4 @@ Version du SDK Firebase : `SDK` dans `js/store.js` et `SDK_FILES` dans `sw.js`, 
 
 Nombre de clubs : `MIN_CLUBS` et `MAX_CLUBS` dans `js/state.js`. `database.rules.json` les fixe aussi, avec les identifiants d’équipes et la liste des 45 positions de rencontres (5 clubs à 2 équipes, exception cochée) : à changer ensemble.
 
-Polices : Barlow Condensed et Inter (SIL Open Font License, `assets/fonts/`). QR code : qrcode-generator 1.4.4 (MIT, `js/vendor/`).
+Police : Archivo, variable en graisse et en largeur (SIL Open Font License, `assets/fonts/`). QR code : qrcode-generator 1.4.4 (MIT, `js/vendor/`).

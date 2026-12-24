@@ -1,7 +1,7 @@
 // Écran : classements.
 
-import { escapeHtml as esc, excludedTitle, formatAverage, formatSigned, plateauStandings } from "../ui-helpers.js";
-import { plateauTitle, teamName, teamStyle, teamsOf } from "./common.js";
+import { escapeHtml as esc, excludedTitle, formatAverage, formatSigned, plateauStandings, teamForm } from "../ui-helpers.js";
+import { plateauTitle, shirt, teamName, teamStyle, teamsOf } from "./common.js";
 
 const DASH = "–";
 
@@ -23,6 +23,16 @@ const COUNTS = [
   { short: "Diff", long: "différence d’essais", value: (row) => formatSigned(row.diff), width: "col-diff" },
 ];
 
+// Forme : une pastille par match compté. La forme de la pastille change aussi, pas seulement sa couleur.
+const OUTCOMES = { won: "victoire", drawn: "nul", lost: "défaite" };
+const dot = (outcome) =>
+  `<svg class="dot" data-outcome="${outcome}" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="${{ won: 5, drawn: 3, lost: 4 }[outcome]}" /></svg>`;
+
+const renderForm = (outcomes) =>
+  outcomes.length === 0
+    ? DASH
+    : `<span class="form" role="img" aria-label="${outcomes.map((outcome) => OUTCOMES[outcome]).join(", ")}">${outcomes.map(dot).join("")}</span>`;
+
 // La première colonne est la valeur qui classe les équipes : elle est mise en avant.
 const SCOPES = { firsts: [POINTS, ...COUNTS], all: [AVERAGE, POINTS, ...COUNTS] };
 
@@ -40,31 +50,35 @@ export function renderStandings(plateau) {
 // Tableaux et règles, repris tels quels à l'impression (écran Résultats).
 export function renderStandingTables(plateau) {
   const { tables, ...rules } = plateauStandings(plateau);
-  return tables.map(renderTable).join("") + renderRules(rules);
+  return tables.map((table) => renderTable(table, teamForm(plateau, table.scope))).join("") + renderRules(rules);
 }
 
-function renderTable({ scope, title, rows, ranks, progress }) {
+function renderTable({ scope, title, rows, ranks, progress }, form) {
   const columns = SCOPES[scope];
   const keyClass = (index) => (index === 0 ? `class="key"` : "");
   // Une seule ligne par équipe, comme dans un journal : chaque colonne se lit de haut en bas.
   const line = (row, index) => `
           <tr>
             <td class="rank">${ranks[index] ?? DASH}</td>
-            <th scope="row"><span class="standing-team" style="${teamStyle(row.team.color)}">${teamName(row.team)}</span></th>
+            <th scope="row"><span class="standing-team" style="${teamStyle(row.team.color)}">${shirt(row.team)}${teamName(row.team)}</span></th>
             ${columns.map(({ value }, column) => `<td ${keyClass(column)}>${esc(value(row))}</td>`).join("")}
+            <td class="form-cell">${renderForm(form.get(row.team.id))}</td>
           </tr>`;
   const heading = ({ short, long }, column) => `<th scope="col" ${keyClass(column)}><abbr title="${long}">${short}</abbr></th>`;
   return `
     <div class="standing">
-      ${title ? `<h2 id="title-${scope}">${title}</h2>` : ""}
-      <p class="hint">${progress}</p>
+      <div class="standing-head">
+        ${title ? `<h2 id="title-${scope}">${title}</h2>` : ""}
+        <p class="hint">${progress}</p>
+      </div>
       <table data-scope="${scope}" ${title ? `aria-labelledby="title-${scope}"` : `aria-label="Classement"`}>
-        <colgroup><col class="col-rank" /><col />${columns.map(({ width }) => `<col class="${width}" />`).join("")}</colgroup>
+        <colgroup><col class="col-rank" /><col />${columns.map(({ width }) => `<col class="${width}" />`).join("")}<col class="col-form" /></colgroup>
         <thead>
           <tr>
             <th scope="col"><span class="visually-hidden">Rang</span></th>
             <th scope="col">Équipe</th>
             ${columns.map(heading).join("")}
+            <th scope="col">Forme</th>
           </tr>
         </thead>
         <tbody>${rows.map(line).join("")}</tbody>
@@ -77,6 +91,9 @@ function renderRules({ single, excluded, teams }) {
   return `
     <div class="rules">
       <p>${legend}.</p>
+      <p><b>Forme</b> ${Object.entries(OUTCOMES)
+        .map(([outcome, name]) => `<span class="nowrap">${dot(outcome)} ${name}</span>`)
+        .join(", ")}, dans l’ordre des matchs.</p>
       <p>Victoire 3 points, nul 1, défaite 0. Un match additionne ses deux mi-temps et compte dès qu’elles sont validées.
         En cas d’égalité : différence d’essais, puis essais marqués, puis essais encaissés${single ? "" : " (par match dans le classement à la moyenne)"}.</p>
       ${excluded.length > 0 ? renderExcluded({ single, excluded, teams }) : ""}
