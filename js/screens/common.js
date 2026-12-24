@@ -4,7 +4,7 @@ import { app, refresh, showToast } from "../app.js";
 import { restingTeams } from "../fixtures.js";
 import { HALF_MINUTES } from "../state.js";
 import { isLocalLeftover } from "../store.js";
-import { contrastColor, escapeHtml as esc, halfState, plateauName } from "../ui-helpers.js";
+import { contrastColor, escapeHtml as esc, formatTime, halfState, plateauName } from "../ui-helpers.js";
 
 // --- Équipes ---
 
@@ -102,6 +102,18 @@ export const clubNames = (clubs) =>
     .split(/(?<=,) /)
     .map((name) => `<span class="club-name">${esc(name)}</span>`)
     .join(" ");
+
+// Une ligne d'agenda : le jour et le mois en grand, l'année dessous, puis les clubs.
+export function plateauLine(label) {
+  const { day, clubs } = splitTitle(label);
+  const [, prefix, date, year] = day.match(/^(.*?)([\d/]+)\/(\d+)$/);
+  return `
+          <strong class="plateau-date"><span class="visually-hidden">${esc(prefix)}</span><b>${date}</b><wbr /><span class="year"><i>/</i>${year}</span></strong><span class="visually-hidden"> – </span>
+          <strong class="plateau-clubs">${clubNames(clubs)}</strong>`;
+}
+
+// Le plateau nommé dans une confirmation. L'heure distingue deux plateaux du même jour entre les mêmes clubs.
+export const nameLine = ({ label, createdAt }) => `<p><strong>${esc(label)}</strong>, créé à\u00a0${formatTime(createdAt)}.</p>`;
 
 export const plateauTitle = (plateau) => `<p class="plateau-name">${titleText(plateau)}</p>`;
 

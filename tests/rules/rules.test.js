@@ -287,3 +287,134 @@ test("règles publiées avant la durée : un plateau sans durée y passe toujour
   allowed({}, PLATEAU, newPlateau({ ...config, halfMinutes: null }, "camille", "p", 1), "camille", oldRules);
   refused({}, PLATEAU, withConfig({ halfMinutes: 7 }), "camille", oldRules);
 });
+
+// --- Mode administrateur ---
+
+const rulesOf = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url))).rules;
+const CODE = "code-de-test"; // inventé pour les tests
+const adminDb = (code = CODE, entry = code) => ({
+  ...setAt(db, HALF, validated(1, 0, "paul")),
+  admin: { code },
+  admins: { romain: entry },
+});
+
+test("administrateur : sans code défini, ou avec un code vide ou qui n'est ni un texte ni un nombre, personne ne l'est", () => {
+  for (const base of [db, setAt(db, "admins/romain", CODE), adminDb(""), adminDb(true), adminDb(false), adminDb({ a: "x" })]) {
+    for (const entry of [CODE, "", "1234", 1234, true, { a: "x" }]) refused(base, "admins/romain", entry, "romain");
+    assert.equal(canRead(base, "plateaux", "romain"), false);
+    refused(base, PLATEAU, null, "romain");
+  }
+});
+
+test("administrateur : seul le bon code est accepté, à son propre nom", () => {
+  const base = { ...db, admin: { code: CODE } };
+  allowed(base, "admins/romain", CODE, "romain");
+  for (const entry of ["", "autre", CODE.toUpperCase(), `${CODE} `, 1, true, { code: CODE }]) refused(base, "admins/romain", entry, "romain");
+  refused(base, "admins/romain/code", CODE, "romain");
+  refused(base, "admins/romain", CODE, "paul");
+  refused(base, "admins/romain", CODE, null);
+  refused(base, "admins", { romain: CODE }, "romain");
+  allowed(adminDb("x".repeat(64), "autre"), "admins/romain", "x".repeat(64), "romain");
+  refused(adminDb("x".repeat(65), "autre"), "admins/romain", "x".repeat(65), "romain");
+});
+
+test("administrateur : un code fait de chiffres, que la console enregistre comme un nombre, marche aussi", () => {
+  for (const code of [1234, 0]) {
+    const base = { ...db, admin: { code } };
+    allowed(base, "admins/romain", code, "romain");
+    for (const entry of [String(code), code + 1, true, "", { a: code }]) refused(base, "admins/romain", entry, "romain");
+    refused(base, "admins/romain/code", code, "romain");
+    assert.equal(canRead(adminDb(code), "plateaux", "romain"), true);
+    allowed(adminDb(code), PLATEAU, null, "romain");
+    refused(adminDb(code), `${PLATEAU}/config`, null, "romain");
+    refused(adminDb(code), HALF, null, "romain");
+    // Texte et nombre ne se confondent pas.
+    for (const mixed of [adminDb(code, String(code)), adminDb(String(code), code)]) {
+      assert.equal(canRead(mixed, "plateaux", "romain"), false);
+      refused(mixed, PLATEAU, null, "romain");
+    }
+  }
+  refused({ ...db, admin: { code: "1234" } }, "admins/romain", 1234, "romain");
+});
+
+test("administrateur : ni le code, ni les entrées des autres ne se lisent ou ne se modifient", () => {
+  for (const uid of ["romain", "camille", "paul", null]) {
+    for (const path of ["admin", "admin/code", "admins"]) {
+      assert.equal(canRead(adminDb(), path, uid), false, path);
+      for (const value of ["autre", null]) refused(adminDb(), path, value, uid);
+    }
+  }
+  assert.equal(canRead(adminDb(), "admins/romain", "romain"), true);
+  assert.equal(canRead(db, "admins/paul", "paul"), true, "sans entrée : lecture vide, pas un refus");
+  for (const uid of ["camille", null]) {
+    assert.equal(canRead(adminDb(), "admins/romain", uid), false);
+    refused(adminDb(), "admins/romain", null, uid);
+  }
+});
+
+test("administrateur : il liste et supprime tout plateau, un par un", () => {
+  assert.equal(canRead(adminDb(), "plateaux", "romain"), true);
+  allowed(adminDb(), PLATEAU, null, "romain");
+  allowed(setAt(adminDb(), PLATEAU, "abîmé"), PLATEAU, null, "romain");
+  refused(adminDb(), "plateaux", null, "romain");
+  for (const uid of ["camille", "paul", null]) assert.equal(canRead(adminDb(), "plateaux", uid), false);
+  refused(adminDb(), PLATEAU, null, "paul");
+  assert.equal(canRead(adminDb(), "", "romain"), false);
+});
+
+test("administrateur : il ne modifie ni une mise en place, ni un score validé par un autre", () => {
+  const base = adminDb();
+  const scored = getAt(base, PLATEAU);
+  for (const [path, value] of [
+    ["", { ...scored, config: { ...scored.config, terrains: 1 } }],
+    ["", { ...plateau, owner: "romain" }],
+    ["/owner", "romain"],
+    ["/owner", null],
+    ["/createdAt", 9],
+    ["/config", { ...scored.config, terrains: 1 }],
+    ["/config", null],
+    ["/config/terrains", 1],
+    ["/scores", null],
+    ["/scores/c0t1-c1t1", null],
+    ["/scores/c0t1-c1t1/h1", null],
+    ["/scores/c0t1-c1t1/h1", validated(5, 0, "romain")],
+    ["/scores/c0t1-c1t1/h1", { ...open(5, 0), uid: "romain" }],
+    ["/scores/c0t1-c1t1/h1/a", 5],
+    ["/autre", 1],
+  ]) {
+    refused(base, PLATEAU + path, value, "romain");
+  }
+  allowed(base, `${PLATEAU}/scores/c0t1-c1t1/h2`, open(1, 0), "romain"); // comme tout éducateur
+  allowed(base, "plateaux/r", { ...plateau, id: "r", owner: "romain" }, "romain");
+  refused(base, "plateaux/r", { ...plateau, id: "r" }, "romain");
+});
+
+test("administrateur : changer ou retirer le code retire les droits ; chacun peut toujours effacer son entrée", () => {
+  for (const base of [adminDb("nouveau", CODE), setAt(adminDb(), "admin", null)]) {
+    assert.equal(canRead(base, "plateaux", "romain"), false);
+    refused(base, PLATEAU, null, "romain");
+    refused(base, "admins/romain", CODE, "romain");
+    allowed(base, "admins/romain", null, "romain");
+  }
+  allowed(adminDb(), "admins/romain", null, "romain");
+  allowed(db, "admins/romain", null, "romain");
+});
+
+test("règles publiées avant le mode administrateur : l'entrée du téléphone et la liste sont refusées", () => {
+  for (const old of [oldRules, rulesOf("regles-avant-administration.json")]) {
+    assert.equal(canRead(adminDb(), "admins/romain", "romain", old), false);
+    assert.equal(canRead(adminDb(), "plateaux", "romain", old), false);
+    refused(adminDb(), "admins/romain", CODE, "romain", old);
+    refused(adminDb(), PLATEAU, null, "romain", old);
+  }
+});
+
+test("mode administrateur : les règles des plateaux n'ont changé que pour la liste et la suppression", () => {
+  const before = rulesOf("regles-avant-administration.json").plateaux;
+  const { ".read": list, ...plateaux } = rulesOf("../../database.rules.json").plateaux;
+  assert.match(list, /admin\/code/);
+  const { ".write": write, ...others } = plateaux.$id;
+  const { ".write": previous, ...expected } = before.$id;
+  assert.deepEqual(others, expected);
+  assert.ok(write.startsWith(`${previous.slice(0, -1)} || (!newData.exists() && `), write);
+});

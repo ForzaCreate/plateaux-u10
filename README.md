@@ -10,7 +10,7 @@ Appli web pour téléphone : préparer un plateau de rugby U10 à 3 clubs (jusqu
 3. **Pendant les matchs**, on touche une rencontre, puis + ou − à chaque essai. À la fin de la mi-temps, on touche « Valider la mi-temps ». Seuls celui qui a validé et l’organisateur peuvent ensuite corriger.
 4. **À la fin**, « Classement » donne les deux tableaux (équipes 1, et général à la moyenne) et « Résultats » la liste à recopier sur les feuilles de match.
 5. **Enregistrer**, en cours de plateau comme à la fin : dans « Résultats », « Enregistrer en PDF » ouvre l’écran d’impression du téléphone, d’où l’on garde une feuille au nom du plateau, avec les classements et tous les scores. « Copier le récapitulatif » donne le même contenu en texte, à coller dans une messagerie.
-6. **Supprimer** un plateau d’essai ou créé par erreur : « Supprimer ce plateau », dans « Mes plateaux » à l’accueil ou dans le menu du plateau (en haut, sous votre prénom). Réservé à l’organisateur ; après confirmation, les scores sont effacés pour tout le monde. Les autres éducateurs ont « Retirer de ma liste », qui ne change rien pour personne d’autre.
+6. **Supprimer** un plateau d’essai ou créé par erreur : « Supprimer ce plateau », dans « Mes plateaux » à l’accueil ou dans le menu du plateau (en haut, sous votre prénom). Réservé à l’organisateur ; après confirmation, les scores sont effacés pour tout le monde. Les autres éducateurs ont « Retirer de ma liste », qui ne change rien pour personne d’autre. Pour effacer un plateau créé par quelqu’un d’autre, voir « Mode administrateur » plus bas.
 
 Une mi-temps ne compte qu’une fois validée, même à 0–0.
 
@@ -63,18 +63,66 @@ Les valeurs de `firebase-config.js` ne sont pas des secrets : tout visiteur du s
 
 **Durée partagée : les règles sont à recoller encore une fois.** L’estimation de durée s’enregistre avec le plateau, ce que les règles publiées avant cette version refusent. Recollez `database.rules.json` dans Firebase. En attendant, tout le reste marche : le plateau s’enregistre sans sa durée, et l’organisateur, prévenu par un message, reste le seul à voir l’estimation, jusqu’à la fermeture de l’appli. Une fois les règles recollées, choisissez de nouveau la durée (« Modifier », sur l’écran Matchs) pour la partager.
 
+**Mode administrateur : les règles sont à recoller avant de l’utiliser.** Voir la partie 4. En attendant, tout le reste marche comme avant, et l’écran « Administration » dit que ce mode n’est pas encore activé.
+
 ## 3. Ajouter le logo
 
 Déposez le logo du club sous le nom exact `assets/logo.png` : PNG à fond transparent, environ 353 × 400 pixels, lisible sur le bleu marine de l’en-tête. En attendant, l’en-tête affiche « RCN ».
 
+## 4. Mode administrateur (faire le ménage)
+
+Avec un mot de passe que vous choisissez, votre téléphone voit **tous** les plateaux, même créés par d’autres, et peut les supprimer. Ce mode n’existe qu’avec Firebase.
+
+### L’activer, une seule fois
+
+1. **Recollez les règles** : dans la console Firebase, ouvrez la base de données (Realtime Database), puis ses règles. Effacez tout, collez le contenu de `database.rules.json` et publiez.
+2. Au même endroit, ouvrez les **données** de la base (« Données » ou « Data »). C’est une arborescence, avec `plateaux` si un plateau existe déjà.
+3. Placez-vous sur la **racine**, la toute première ligne, qui porte l’adresse ou le nom de la base. Ajoutez-lui un enfant (cherchez un « + ») nommé `admin`, puis, à l’intérieur, un enfant nommé `code` dont la valeur est votre mot de passe. Vous devez obtenir :
+
+   ```text
+   (racine)
+   ├── admin
+   │   └── code: "votre mot de passe"
+   └── plateaux
+   ```
+
+   - Tout en minuscules : `admin` et `code`, exactement.
+   - Le mot de passe a 64 caractères au plus. Si la console demande un type, choisissez le texte (« string »). Des chiffres seuls marchent aussi, mais un code court comme « 1234 » se devine en quelques essais : préférez des mots.
+   - Pas d’espace au début ni à la fin.
+
+N’écrivez ce mot de passe nulle part dans les fichiers du site : ils sont publics.
+
+### L’utiliser
+
+En bas de l’accueil, touchez « Administration », puis entrez le mot de passe. Le téléphone reste administrateur jusqu’à « Quitter le mode administrateur ».
+
+- La liste va du plateau le plus récent au plus ancien, avec le nombre de mi-temps validées. « Créé sur ce téléphone » signale les vôtres.
+- « Supprimer » efface un plateau et ses scores, pour tout le monde, après confirmation.
+- « Supprimer les plateaux créés il y a plus de 30 jours » annonce d’abord combien sont concernés, leurs dates, et combien sont les vôtres ou illisibles. Un plateau sans date connue, ou daté dans le futur, n’en fait jamais partie : supprimez-le à part.
+- « Plateau illisible » : ses données sont abîmées. Il ne s’ouvre pas, mais se supprime.
+- La liste ne bouge pas toute seule : « Actualiser » la relit. Elle télécharge tous les plateaux : si un jour elle ne se charge plus, il y en a trop. Supprimez-en alors dans la console Firebase, dans les données, sous `plateaux`.
+- Un administrateur ne modifie ni la mise en place, ni les scores validés par d’autres : il ne peut que supprimer. Ouvrir un plateau l’ajoute à « Mes plateaux » sur votre téléphone.
+
+Si l’accès est refusé, vérifiez dans l’ordre : le mot de passe (majuscules et minuscules comptent), puis, dans la console, que `admin` est bien à la racine, que `code` est dedans et que sa valeur est bien votre mot de passe. Si l’appli dit que le mode n’est pas activé, les règles ne sont pas encore recollées.
+
+### Changer le mot de passe, ou retirer l’accès à un téléphone perdu
+
+Dans les données de la base, remplacez la valeur de `admin/code`. **Tous** les téléphones administrateurs perdent aussitôt l’accès, le téléphone perdu compris ; entrez le nouveau mot de passe sur ceux que vous gardez. Pour couper entièrement le mode administrateur, supprimez `admin` dans la console.
+
+La branche `admins` (avec un « s ») apparaît toute seule : elle retient les téléphones qui ont entré le mot de passe. N’y touchez pas.
+
+### Quelle sécurité ?
+
+Simple, et c’est voulu. **Toute personne qui connaît le mot de passe peut supprimer tous les plateaux, sans retour possible.** Rien ne limite le nombre d’essais : évitez « rugby », « noisy », « 1234 » ou le nom du club, et préférez trois ou quatre mots sans rapport entre eux. N’utilisez pas un mot de passe qui vous sert ailleurs : il est lisible dans la console par toute personne qui a accès au projet Firebase. Le site, lui, ne permet à personne de le lire.
+
 ## À savoir
 
-- **Les droits de l’organisateur sont liés au navigateur qui a créé le plateau.** Effacer les données du navigateur, changer de téléphone ou de navigateur les fait perdre : les scores restent, mais plus personne ne peut modifier la mise en place ni corriger les mi-temps validées par d’autres, ni supprimer le plateau depuis l’appli.
+- **Les droits de l’organisateur sont liés au navigateur qui a créé le plateau.** Effacer les données du navigateur, changer de téléphone ou de navigateur les fait perdre : les scores restent, mais plus personne ne peut modifier la mise en place ni corriger les mi-temps validées par d’autres. Seul un administrateur peut encore supprimer le plateau (partie 4).
 - **Sur iPhone**, l’icône ajoutée à l’écran d’accueil et Safari ne partagent pas leurs données. Choisissez l’un des deux et gardez-le : installez l’icône *avant* de créer le plateau, puis passez toujours par elle. Safari peut aussi effacer les données d’un site resté plusieurs jours sans visite ; l’icône évite ce problème.
 - **Pas de navigation privée pour créer le plateau.** À la fermeture de la fenêtre privée, le navigateur oublie tout : les droits de l’organisateur et, sans Firebase, le plateau lui-même.
 - **Toute personne qui a le lien peut saisir des scores.** Envoyez-le aux éducateurs, pas dans un groupe public.
-- **Une suppression est définitive** : ni l’organisateur ni l’appli ne peuvent récupérer les scores. Au besoin, enregistrez d’abord le PDF. Avec Firebase, elle demande du réseau.
-- **Après une suppression**, un téléphone qui avait ouvert le plateau affiche « Ce plateau a été supprimé par l’organisateur » dès qu’il l’ouvre avec du réseau ; d’ici là, le plateau reste dans sa liste. Les saisies qu’il n’avait pas encore envoyées sont perdues, et un message le dit. Un téléphone qui n’avait jamais ouvert le plateau affiche « Plateau introuvable », comme pour un lien incomplet : l’appli ne peut pas faire la différence.
+- **Une suppression est définitive** : ni l’organisateur, ni un administrateur, ni l’appli ne peuvent récupérer les scores. Au besoin, enregistrez d’abord le PDF. Avec Firebase, elle demande du réseau.
+- **Après une suppression**, un téléphone qui avait ouvert le plateau affiche « Ce plateau a été supprimé » dès qu’il l’ouvre avec du réseau ; d’ici là, le plateau reste dans sa liste. Les saisies qu’il n’avait pas encore envoyées sont perdues, et un message le dit. Un téléphone qui n’avait jamais ouvert le plateau affiche « Plateau introuvable », comme pour un lien incomplet : l’appli ne peut pas faire la différence.
 - **Un plateau déjà créé garde l’ordre de ses rencontres**, même si une mise à jour de l’appli change l’ordre proposé. Pour prendre le nouveau : « Mise en place », « Ajuster les rencontres », puis « Revenir à l’ordre proposé ».
 - **La première ouverture demande du réseau**, de même que créer un plateau ou changer la mise en place avec Firebase. Ensuite, l’appli s’ouvre sans réseau et les scores saisis partent au retour de la connexion. Si l’appli affiche « Réseau revenu, rechargez », ou si le bandeau « Hors ligne » reste affiché alors que le réseau est revenu, rechargez la page : les saisies en attente sont gardées.
 
@@ -88,7 +136,8 @@ Déposez le logo du club sous le nom exact `assets/logo.png` : PNG à fond trans
 - [ ] A change la mise en place (par exemple, une équipe de plus) : la confirmation annonce les scores perdus ou conservés, et les scores conservés sont toujours là sur les deux téléphones.
 - [ ] B passe en mode avion, saisit deux essais : le bandeau « Hors ligne » s’affiche. B quitte le mode avion : les essais arrivent sur A et le bandeau disparaît.
 - [ ] B ferme l’appli, passe en mode avion et la rouvre : le plateau s’affiche. B saisit un essai, puis quitte le mode avion **sans recharger la page** : l’essai arrive sur A en quelques secondes. À faire surtout sur iPhone.
-- [ ] A crée un second plateau, B l’ouvre, A le supprime : B voit « Ce plateau a été supprimé par l’organisateur ».
+- [ ] A crée un second plateau, B l’ouvre, A le supprime : B voit « Ce plateau a été supprimé ».
+- [ ] Une fois le mode administrateur activé : B crée un plateau, A le supprime depuis « Administration ». Un mauvais mot de passe est refusé.
 - [ ] Sur chaque téléphone, « Résultats » puis « Enregistrer en PDF » : la feuille s’affiche et s’enregistre sous le nom du plateau. Sur iPhone, essayez aussi depuis l’icône de l’écran d’accueil ; si l’impression ne s’y ouvre pas, utilisez « Copier le récapitulatif ».
 
 Si rien n’arrive sur le second téléphone, vérifiez dans l’ordre : la ligne `databaseURL`, la connexion anonyme activée, les règles collées et publiées.

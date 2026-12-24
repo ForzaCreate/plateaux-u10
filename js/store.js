@@ -15,19 +15,21 @@ import {
   clubMarks,
   explainRefusal,
   hasClubConflict,
+  isDate,
   isOrphan,
   isValidOp,
   isValidPlateau,
   locateOp,
   normalizePlateau,
 } from "./state.js";
-import { plateauName } from "./ui-helpers.js";
+import { halfProgress, plateauName } from "./ui-helpers.js";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.14.1";
 const MIRROR = "plateau:";
 const PENDING = "saisie:";
-const DELETED = "supprime:"; // plateau connu de ce téléphone, puis supprimé par l'organisateur
+const DELETED = "supprime:"; // plateau connu de ce téléphone, puis supprimé
 const TIMEOUT = 10_000;
+const LIST_TIMEOUT = 30_000; // tous les plateaux d'un coup, parfois sur un réseau faible
 const KNOWN_TIMEOUT = 2_000; // appareil déjà connu : son miroir est prêt, inutile de le faire attendre
 const RETRY_DELAY = 5_000;
 const MAX_ATTEMPTS = 5;
@@ -48,6 +50,8 @@ const SIGN_IN_REFUSED = "Firebase refuse la connexion anonyme : activez la méth
 // Réponses de Firebase quand la connexion anonyme, ou toute la partie Authentication, n'est pas activée.
 const SIGN_IN_CODES = ["auth/admin-restricted-operation", "auth/operation-not-allowed", "auth/configuration-not-found"];
 const OFFLINE = "Pas de connexion : réessayez dès que le réseau revient.";
+const ADMIN_NOT_ENABLED = "Le mode administrateur n’est pas encore activé sur ce projet : les règles Firebase sont à mettre à jour (voir README, «\u00a0Mode administrateur\u00a0»).";
+const ADMIN_REFUSED = "Ce téléphone n’a plus l’accès administrateur : le mot de passe a sans doute été changé.";
 
 const watchers = new Map(); // id du plateau -> { callbacks: Set, detach }
 const rejectionListeners = new Set();
@@ -75,6 +79,9 @@ export class StoreError extends Error {}
 
 // Le projet Firebase est mal réglé : le réseau n'y est pour rien, réessayer ne sert à rien.
 export class SignInRefused extends StoreError {}
+
+// Ce téléphone n'est pas, ou n'est plus, administrateur.
+export class AdminRefused extends StoreError {}
 
 // Les autres erreurs (navigateur, SDK Firebase) sont en anglais : fallback les remplace.
 export const userMessage = (error, fallback) => (error instanceof StoreError ? error.message : fallback);
@@ -194,8 +201,8 @@ function saveMirror(id, plateau) {
   notify(id);
 }
 
-// Le serveur n'a pas ce plateau. S'il est connu ici, c'est que l'organisateur l'a supprimé : personne
-// d'autre n'en a le droit. Ses saisies en attente ne partiront plus ; une seule annonce pour toutes.
+// Le serveur n'a pas ce plateau. S'il est connu ici, c'est qu'il a été supprimé, par l'organisateur ou par
+// un administrateur : rien ne dit lequel. Ses saisies en attente ne partiront plus ; une seule annonce pour toutes.
 function onMissing(id) {
   const ops = pendingOps(id);
   if (rawMirror(id) || ops.length > 0) {
@@ -326,6 +333,19 @@ export function onConnection(cb) {
 }
 
 const plateauRef = (id, path = "") => remote.ref(remote.db, `plateaux/${id}${path}`);
+
+// Lit une seule fois. Si rien ne suit déjà cet endroit, la réponse vient du serveur.
+async function readOnce(ref) {
+  let detach;
+  try {
+    const snapshot = await new Promise((resolve, reject) => {
+      detach = remote.onValue(ref, resolve, reject);
+    });
+    return snapshot.val();
+  } finally {
+    detach?.();
+  }
+}
 
 // --- Lecture ---
 
@@ -468,9 +488,7 @@ export async function deletePlateau(id) {
         if (isUnreadable(id)) throw new StoreError(DAMAGED);
         if (!plateau) return; // déjà supprimé
         if (plateau.owner !== uid) throw new StoreError(DELETE_OWNER_ONLY);
-        // Une transaction plutôt qu'un simple effacement : après une coupure, le SDK renverrait plus tard
-        // un effacement que l'utilisateur a vu échouer.
-        await remote.runTransaction(plateauRef(id), () => null, { applyLocally: false });
+        await overwrite(plateauRef(id), null);
         saveMirror(id, null);
       }),
     );
@@ -479,12 +497,114 @@ export async function deletePlateau(id) {
   }
 }
 
+// Une transaction plutôt qu'une simple écriture : après une coupure, le SDK renverrait plus tard une
+// écriture que l'utilisateur a vu échouer.
+const overwrite = (ref, value) => remote.runTransaction(ref, () => value, { applyLocally: false });
+
 // Retire un plateau de la liste de ce téléphone ; rien ne change pour les autres, et son lien le
 // fait revenir. Une saisie pas encore envoyée l'interdit : son envoi remettrait le plateau dans la liste.
 export function forgetPlateau(id) {
   if (pendingOps(id).length > 0) throw new StoreError(UNSENT);
   removeMirror(id);
   notify(id);
+}
+
+// --- Administration ---
+//
+// admin/code : le mot de passe, créé à la main dans la console Firebase ; aucun téléphone ne peut le lire.
+// admins/{uid} : ce que ce téléphone a saisi. Les règles n'acceptent que le bon mot de passe. Rien n'en est
+// gardé dans localStorage, ni écrit dans un message.
+
+const adminRef = () => remote.ref(remote.db, `admins/${uid}`);
+
+function requireConnection() {
+  if (!connected) throw new StoreError(OFFLINE);
+}
+
+// Résolue à false si les règles refusent ; les autres erreurs passent.
+async function isAccepted(writing) {
+  try {
+    await writing;
+    return true;
+  } catch (error) {
+    if (isDenied(error)) return false;
+    throw error;
+  }
+}
+
+// Ce que ce téléphone a saisi, ou null. Chacun a le droit de lire sa propre entrée : un refus veut donc
+// dire que les règles publiées datent d'avant le mode administrateur.
+async function readAdminEntry() {
+  requireConnection();
+  try {
+    return await withTimeout(readOnce(adminRef()));
+  } catch (error) {
+    throw isDenied(error) ? new StoreError(ADMIN_NOT_ENABLED, { cause: error }) : error;
+  }
+}
+
+// Vrai si ce téléphone est administrateur. Le mot de passe a pu changer depuis la saisie : réécrire la même
+// entrée fait vérifier au serveur qu'elle est toujours la bonne.
+export async function isAdmin() {
+  const entry = await readAdminEntry();
+  return entry !== null && isAccepted(withTimeout(overwrite(adminRef(), entry)));
+}
+
+// Faux si le mot de passe est refusé, ou s'il n'y en a pas dans Firebase : le serveur ne dit pas lequel.
+export async function adminLogin(code) {
+  await readAdminEntry();
+  const isRight = (value) => isAccepted(withTimeout(overwrite(adminRef(), value)));
+  if (await isRight(code)) return true;
+  // Un mot de passe fait de chiffres : la console Firebase a pu l'enregistrer comme un nombre, sans les
+  // zéros du début.
+  return /^\d+$/.test(code) && isRight(Number(code));
+}
+
+export async function adminLogout() {
+  requireConnection();
+  await withTimeout(overwrite(adminRef(), null));
+}
+
+// Tous les plateaux du projet, du plus récent au plus ancien, sans date à la fin. Le contenu d'un plateau
+// illisible n'est pas transmis : name vaut null.
+export async function adminListPlateaux() {
+  requireConnection();
+  try {
+    const plateaux = await withTimeout(readOnce(remote.ref(remote.db, "plateaux")), LIST_TIMEOUT);
+    return Object.entries(plateaux ?? {})
+      .filter(([, raw]) => raw !== null) // des identifiants numériques donnent un tableau à trous
+      .map(([id, raw]) => summarize(id, raw))
+      .sort((p, q) => (q.createdAt ?? -Infinity) - (p.createdAt ?? -Infinity));
+  } catch (error) {
+    throw isDenied(error) ? new AdminRefused(ADMIN_REFUSED, { cause: error }) : error;
+  }
+}
+
+function summarize(id, raw) {
+  const plateau = readable(id, raw);
+  const { done, total } = plateau ? halfProgress(plateau) : { done: 0, total: 0 };
+  return {
+    id,
+    name: plateau && plateauName(plateau),
+    createdAt: isDate(raw.createdAt) ? raw.createdAt : null,
+    doneHalves: done,
+    totalHalves: total,
+    clubs: plateau ? plateau.config.clubs.map((club) => club.name) : [],
+    isOwn: raw.owner === uid,
+  };
+}
+
+// Supprime n'importe quel plateau, même illisible. Il n'est pas chargé d'abord, contrairement à
+// deletePlateau : il entrerait dans la liste de ce téléphone.
+export async function adminDeletePlateau(id) {
+  requireConnection();
+  deleting.add(id);
+  try {
+    if (!(await isAccepted(withTimeout(overwrite(plateauRef(id), null))))) throw new AdminRefused(ADMIN_REFUSED);
+    saveMirror(id, null);
+  } finally {
+    deleting.delete(id);
+  }
 }
 
 // Appelle fn une fois le plateau chargé, et garde le miroir à jour pendant ce temps.
@@ -609,15 +729,8 @@ function keepAfterFailure(op, error) {
 // Le plateau « - » n'existe pas ; toute personne connectée peut le constater.
 async function catchUp() {
   if (caughtUp) return;
-  let detach;
-  try {
-    await new Promise((resolve, reject) => {
-      detach = remote.onValue(plateauRef("-"), resolve, reject);
-    });
-    caughtUp = true;
-  } finally {
-    detach?.();
-  }
+  await readOnce(plateauRef("-"));
+  caughtUp = true;
 }
 
 // Envoie les saisies une par une, dans l'ordre.

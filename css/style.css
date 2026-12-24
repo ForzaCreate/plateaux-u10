@@ -1013,6 +1013,60 @@ h2 + .hint {
   margin-top: 8px;
 }
 
+/* Discret, après les plateaux : il ne sert qu'au responsable de l'appli. */
+.admin-link {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 28px;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+/* Administration : la même liste, pour tous les plateaux du projet. */
+.admin {
+  display: grid;
+  gap: 20px;
+}
+
+.admin .plateau-list {
+  margin-top: 0;
+}
+
+.admin-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-head .text-button {
+  flex: none;
+  margin-bottom: -16px;
+}
+
+.admin form {
+  display: grid;
+  gap: 16px;
+}
+
+.admin .delete-old {
+  border-color: var(--danger);
+  color: var(--danger);
+  text-wrap: balance;
+}
+
+.admin :disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.plateau-own {
+  display: block;
+  color: var(--ink);
+  font-weight: 700;
+}
+
 /* ============================================================
    5. Écran : mise en place
    ============================================================ */

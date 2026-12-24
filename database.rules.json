@@ -2,10 +2,21 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "admin": {
+      ".read": false,
+      ".write": false
+    },
+    "admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && (!newData.exists() || ((newData.isNumber() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 64)) && newData.val() === root.child('admin/code').val()))"
+      }
+    },
     "plateaux": {
+      ".read": "auth != null && (root.child('admin/code').isNumber() || (root.child('admin/code').isString() && root.child('admin/code').val() !== '')) && root.child('admins/' + auth.uid).val() === root.child('admin/code').val()",
       "$id": {
         ".read": "auth != null",
-        ".write": "auth != null && (data.child('owner').val() === auth.uid || (!data.exists() && newData.child('owner').val() === auth.uid))",
+        ".write": "auth != null && (data.child('owner').val() === auth.uid || (!data.exists() && newData.child('owner').val() === auth.uid) || (!newData.exists() && (root.child('admin/code').isNumber() || (root.child('admin/code').isString() && root.child('admin/code').val() !== '')) && root.child('admins/' + auth.uid).val() === root.child('admin/code').val()))",
         ".validate": "newData.hasChildren(['id', 'owner', 'createdAt', 'config'])",
         "id": { ".validate": "newData.val() === $id" },
         "owner": { ".validate": "newData.val() === auth.uid || newData.val() === data.val()" },

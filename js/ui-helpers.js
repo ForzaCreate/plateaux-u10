@@ -19,6 +19,7 @@ const PLATEAU_SCREENS = ["setup", "matchs", "classement", "resultats", "partage"
 export function parseRoute(hash) {
   const [, first, id, screen, fixtureId, half] = hash.split("/");
   if (first === "nouveau") return { screen: "new" };
+  if (first === "admin") return { screen: "admin" };
   if (first !== "p" || !id) return { screen: "home" };
   if (screen === "matchs" && fixtureId?.includes("-") && HALF_NAMES[half]) {
     return { screen: "saisie", id, fixtureId, half };
@@ -202,6 +203,14 @@ export function currentRotation(program, scores) {
   return null;
 }
 
+// Mi-temps validées, et mi-temps à jouer dans tout le plateau.
+export function halfProgress({ config, scores }) {
+  const halves = config.fixtures.flatMap(({ id, mode }) => (REQUIRED_HALVES[mode] ?? []).map((key) => scores[id]?.[key]));
+  return { done: halves.filter((half) => half?.done).length, total: halves.length };
+}
+
+export const progressText = ({ done, total }) => `${done} mi-temps ${done > 1 ? "validées" : "validée"} sur ${total}`;
+
 // --- Durée estimée ---
 
 const BREAK = { min: 3, max: 5 }; // minutes entre deux rotations
@@ -292,7 +301,7 @@ export function refusalMessage({ match, half, doneBy, reason }) {
 }
 
 export const deletedMessage = (plateau) =>
-  `${plateau ?? "Un plateau"} a été supprimé par l’organisateur : vos saisies pas encore envoyées n’ont pas été enregistrées.`;
+  `${plateau ?? "Un plateau"} a été supprimé : vos saisies pas encore envoyées n’ont pas été enregistrées.`;
 
 // --- Classements et résultats ---
 
@@ -368,7 +377,7 @@ export const excludedTitle = (single) => `Ne comptent pas dans ${single ? "le cl
 // --- Enregistrer un plateau ---
 
 // 24/12/2026, à la date du téléphone.
-const formatDay = (time) =>
+export const formatDay = (time) =>
   new Date(time).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
 
 export const plateauName = ({ createdAt, config }) =>
@@ -424,3 +433,9 @@ function recapScore(fixture, scores) {
   const total = halves.length > 1 && matchResult(fixture, scores);
   return texts.join(", ") + (total ? ` → ${total.a}-${total.b}` : "");
 }
+
+// --- Administration ---
+
+// Plateaux créés il y a plus de « days » jours. createdAt vaut null si la date est illisible.
+export const olderThan = (items, days, now) =>
+  items.filter(({ createdAt }) => createdAt !== null && createdAt < now - days * 24 * 60 * 60 * 1000);

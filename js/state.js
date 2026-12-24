@@ -116,7 +116,7 @@ export function normalizePlateau(raw) {
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isText = (value) => typeof value === "string";
-const isDate = (value) => typeof value === "number" && !Number.isNaN(new Date(value).getTime());
+export const isDate = (value) => typeof value === "number" && !Number.isNaN(new Date(value).getTime());
 
 const isValidClub = (club) =>
   isRecord(club) &&

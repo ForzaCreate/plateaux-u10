@@ -19,11 +19,13 @@ import {
   formatAverage,
   formatSigned,
   formatTime,
+  halfProgress,
   halfState,
   lockNotice,
   lostHalves,
   matchProgress,
   moveFixture,
+  olderThan,
   parseRoute,
   plateauName,
   playOrder,
@@ -283,6 +285,7 @@ test("parseRoute", () => {
   assert.deepEqual(parseRoute(""), { screen: "home" });
   assert.deepEqual(parseRoute("#/"), { screen: "home" });
   assert.deepEqual(parseRoute("#/nouveau"), { screen: "new" });
+  assert.deepEqual(parseRoute("#/admin"), { screen: "admin" });
   assert.deepEqual(parseRoute("#/p/abc/setup"), { screen: "setup", id: "abc" });
   assert.deepEqual(parseRoute("#/p/abc"), { screen: "matchs", id: "abc" });
   assert.deepEqual(parseRoute("#/p/abc/inconnu"), { screen: "matchs", id: "abc" });
@@ -470,8 +473,8 @@ test("fileName : aucun caractère interdit dans un nom de fichier", () => {
 });
 
 test("deletedMessage : nomme le plateau supprimé, s'il est encore connu", () => {
-  assert.match(deletedMessage("Plateau du 24/12/2026 – Noisy-le-Grand"), /^Plateau du 24\/12\/2026 – Noisy-le-Grand a été supprimé par l’organisateur : /);
-  assert.match(deletedMessage(null), /^Un plateau a été supprimé par l’organisateur : /);
+  assert.match(deletedMessage("Plateau du 24/12/2026 – Noisy-le-Grand"), /^Plateau du 24\/12\/2026 – Noisy-le-Grand a été supprimé : /);
+  assert.match(deletedMessage(null), /^Un plateau a été supprimé : /);
 });
 
 test("teamForm : issues dans l'ordre des matchs, seulement ceux que compte chaque classement", () => {
@@ -587,4 +590,28 @@ test("durationText : l'estimation de la mise en place", () => {
   );
   assert.equal(durationText(program(1), 7), "Durée estimée : environ 7 min (1 rotation de 7 min)");
   assert.equal(durationText(program(0), 7), "");
+});
+
+// --- Administration ---
+
+test("halfProgress : les mi-temps du programme, et elles seules", () => {
+  const clubs = [["Noisy-le-Grand", 2], ["Neuilly", 2], ["Champs", 1]].map(([name, teams]) => ({ name, teams, color: "#0072cf" }));
+  const plateau = newPlateau({ clubs, terrains: 2, sameClub: false }, "u", "p", 1);
+  assert.deepEqual(halfProgress(plateau), { done: 0, total: 14 });
+  const program = buildProgram(plateau.config);
+  assert.equal(halfProgress(plateau).total, program.flatMap(({ rotations }) => rotations.flat()).length);
+  const [first, second] = plateau.config.fixtures;
+  plateau.scores = { [first.id]: { h1: { done: true }, h2: { done: false } }, [second.id]: { h2: { done: true } }, ailleurs: { h1: { done: true } } };
+  assert.deepEqual(halfProgress(plateau), { done: 2, total: 14 });
+  second.mode = "half1"; // le score de la seconde mi-temps reste, mais ne compte plus
+  assert.deepEqual(halfProgress(plateau), { done: 1, total: 13 });
+  first.mode = "off";
+  assert.deepEqual(halfProgress(plateau), { done: 0, total: 11 });
+});
+
+test("olderThan : strictement plus de 30 jours ; sans date connue, jamais", () => {
+  const now = new Date(2026, 11, 24, 12).getTime();
+  const day = 24 * 60 * 60 * 1000;
+  const items = [now, now - 30 * day, now - 30 * day - 1, now - 90 * day, now + day, null].map((createdAt) => ({ createdAt }));
+  assert.deepEqual(olderThan(items, 30, now), [items[2], items[3]]);
 });

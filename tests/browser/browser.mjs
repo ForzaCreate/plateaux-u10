@@ -1,5 +1,6 @@
 // Navigateur et petit serveur pour les tests d'écran. Playwright vient du projet
 // (npm install --no-save playwright) ou de l'installation globale.
+import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
@@ -59,4 +60,34 @@ export async function until(read, wanted, label = "") {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error(`${label} : attendu ${wanted}, obtenu ${value}`);
+}
+
+// --- Écrans ---
+
+const TAP_GUARD = 700; // l'appli ignore les touches doublées juste après un changement d'écran
+export const SIZES = [{ width: 390, height: 844 }, { width: 360, height: 600 }];
+
+// SHOTS=dossier/prefixe- enregistre des captures d'écran au passage.
+export async function shot(page, name, fullPage = false) {
+  if (!process.env.SHOTS) return;
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: `${process.env.SHOTS}${name}.png`, fullPage });
+}
+
+export async function assertFits(page) {
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "défilement horizontal");
+  const small = await page.evaluate(() =>
+    [...document.querySelectorAll("button, a, summary, label.check, input[type=text], input[type=password], select")]
+      .filter((control) => control.offsetParent)
+      .filter((control) => Math.min(control.getBoundingClientRect().height, control.getBoundingClientRect().width) < 55.9)
+      .map((control) => control.id || control.className),
+  );
+  assert.deepEqual(small, [], "cibles trop petites");
+}
+
+export const pause = (page) => page.waitForTimeout(TAP_GUARD);
+// Répond à une confirmation, une fois passé le délai pendant lequel elle ignore les touches.
+export async function answer(page, value) {
+  await pause(page);
+  await page.click(`#dialog [value=${value}]`);
 }

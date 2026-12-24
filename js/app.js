@@ -8,6 +8,7 @@
 
 import { SignInRefused, canDelete, initStore, isDeleted, isUnreadable, onConnection, onRejected, onReloadNeeded, watchPlateau } from "./store.js";
 import { FIRST_NAME_MAX, cleanFirstName, deletedMessage, entryMatch, escapeHtml as esc, parseRoute, refusalMessage } from "./ui-helpers.js";
+import { ADMIN_ACTIONS, openAdmin, renderAdmin, submitAdminLogin } from "./screens/admin.js";
 import { renderStandings } from "./screens/classement.js";
 import { REMOVE_ACTIONS, renderHome } from "./screens/home.js";
 import { MATCHES_ACTIONS, renderMatches } from "./screens/matchs.js";
@@ -48,6 +49,7 @@ const SCREENS = {
   classement: renderStandings,
   resultats: renderResults,
   partage: renderShare,
+  admin: renderAdmin,
 };
 
 function render(route, plateau) {
@@ -109,6 +111,7 @@ function onRoute() {
   window.scrollTo(0, 0);
   if (route.id && !app.stopWatching) app.stopWatching = watchPlateau(route.id, onPlateau);
   else onPlateauShown();
+  if (route.screen === "admin") openAdmin();
 }
 
 // Le plateau vient d'apparaître à l'écran : après un changement d'écran ou un chargement.
@@ -165,7 +168,7 @@ function renderMissing(id) {
 function renderDeleted() {
   return `
     <section class="page notice deleted">
-      <h1>Ce plateau a été supprimé par l’organisateur</h1>
+      <h1>Ce plateau a été supprimé</h1>
       <p>Ses scores et ses classements ne sont plus consultables.</p>
       <a class="button button-primary" href="#/">Retour à l’accueil</a>
     </section>`;
@@ -188,7 +191,7 @@ function renderNotFound() {
   return `
     <section class="page notice">
       <h1>Plateau introuvable</h1>
-      <p>Le lien est incomplet, ou l’organisateur a supprimé ce plateau. Vérifiez le lien, ou demandez-le à nouveau à l’éducateur qui a créé le plateau.</p>
+      <p>Le lien est incomplet, ou ce plateau a été supprimé. Vérifiez le lien, ou demandez-le à nouveau à l’éducateur qui a créé le plateau.</p>
       <a class="button button-primary" href="#/">Retour à l’accueil</a>
     </section>`;
 }
@@ -370,7 +373,7 @@ function watchConnection() {
 // Démarrage
 // ============================================================
 
-const ACTIONS = { ...SETUP_ACTIONS, ...MATCHES_ACTIONS, ...SCORING_ACTIONS, ...SHARE_ACTIONS, ...RESULTS_ACTIONS, ...REMOVE_ACTIONS, ...CHROME_ACTIONS };
+const ACTIONS = { ...SETUP_ACTIONS, ...MATCHES_ACTIONS, ...SCORING_ACTIONS, ...SHARE_ACTIONS, ...RESULTS_ACTIONS, ...REMOVE_ACTIONS, ...ADMIN_ACTIONS, ...CHROME_ACTIONS };
 
 screen.addEventListener("click", filterTap, true);
 tabs.addEventListener("click", filterTap, true);
@@ -416,7 +419,8 @@ screen.addEventListener(
 
 screen.addEventListener("submit", (event) => {
   event.preventDefault();
-  submitSetup(event.target);
+  if (event.target.id === "admin-form") submitAdminLogin(event.target);
+  else submitSetup(event.target);
 });
 
 // Entrée dans un champ ferme le clavier au lieu de lancer le plateau.

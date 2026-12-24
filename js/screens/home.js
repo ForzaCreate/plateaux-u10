@@ -3,18 +3,15 @@
 import { app, ignoreTaps, show, showToast } from "../app.js";
 import { deletePlateau, forgetPlateau, isDeleted, isLocalMode, myPlateaux, userMessage } from "../store.js";
 import { escapeHtml as esc, formatTime } from "../ui-helpers.js";
-import { clubNames, confirmDialog, splitTitle } from "./common.js";
+import { confirmDialog, nameLine, plateauLine } from "./common.js";
 
 export function renderHome() {
   const items = myPlateaux().map((item) => {
     const { id, label, createdAt, leftover } = item;
-    const { day, clubs } = splitTitle(label);
-    const [, prefix, date, year] = day.match(/^(.*?)([\d/]+)\/(\d+)$/);
     return `
       <li>
         <a class="plateau-link" href="#/p/${esc(id)}/matchs">
-          <strong class="plateau-date"><span class="visually-hidden">${esc(prefix)}</span><b>${date}</b><wbr /><span class="year"><i>/</i>${year}</span></strong><span class="visually-hidden"> – </span>
-          <strong class="plateau-clubs">${clubNames(clubs)}</strong>
+          ${plateauLine(label)}
           <span class="plateau-meta">Créé à ${formatTime(createdAt)}${leftover ? ", sur ce téléphone seulement" : ""}</span>
         </a>
         ${renderRemove(item)}
@@ -35,6 +32,7 @@ export function renderHome() {
           ? `<ul class="plateau-list">${items.join("")}</ul>`
           : `<p class="hint empty">Vos plateaux apparaîtront ici, avec leurs scores et leurs classements.</p>`
       }
+      ${isLocalMode() ? "" : `<a class="text-button admin-link" href="#/admin">Administration</a>`}
     </section>`;
 }
 
@@ -49,9 +47,6 @@ function renderRemove({ id, label, canDelete }) {
 
 const TOAST = "suppression";
 const inform = (message) => showToast(TOAST, message, { kind: "info" });
-
-// L'heure distingue deux plateaux du même jour entre les mêmes clubs.
-const nameOf = ({ label, createdAt }) => `<p><strong>${esc(label)}</strong>, créé à\u00a0${formatTime(createdAt)}.</p>`;
 
 // La ligne touchée, ou null si le plateau a disparu entre-temps, par exemple dans un autre onglet.
 function findItem(id) {
@@ -70,7 +65,7 @@ async function confirmDelete({ id }) {
   const confirmed = await confirmDialog({
     title: "Supprimer ce plateau ?",
     body: `
-      ${nameOf(item)}
+      ${nameLine(item)}
       <p>${onlyHere ? "Il n’existe que sur ce téléphone : tous ses scores seront effacés." : "Tous ses scores seront effacés, pour tout le monde."} Vous ne pourrez pas revenir en arrière.</p>`,
     confirm: "Supprimer le plateau",
     danger: true,
@@ -99,7 +94,7 @@ async function confirmForget({ id }) {
   const confirmed = await confirmDialog({
     title: "Retirer de votre liste ?",
     body: `
-      ${nameOf(item)}
+      ${nameLine(item)}
       <p>Rien ne change pour les autres éducateurs. Pour le retrouver, rouvrez son lien.</p>`,
     confirm: "Retirer de ma liste",
   });

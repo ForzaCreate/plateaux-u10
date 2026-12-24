@@ -3,7 +3,7 @@
 import { app, isOwner, refresh, showToast } from "../app.js";
 import { buildTeams } from "../fixtures.js";
 import { saveConfig, userMessage } from "../store.js";
-import { buildProgram, currentRotation, escapeHtml as esc, formatRange, halfState, plateauName, programDuration } from "../ui-helpers.js";
+import { buildProgram, currentRotation, escapeHtml as esc, formatRange, halfProgress, halfState, plateauName, programDuration, progressText } from "../ui-helpers.js";
 import {
   clubNames,
   confirmDialog,
@@ -28,12 +28,8 @@ export function renderMatches(plateau) {
   const { config, scores } = plateau;
   const plan = { ...config, teams: buildTeams(config.clubs) };
   const program = buildProgram(config);
-  const halves = program.flatMap(({ half, rotations }) => rotations.flat().map((id) => scores[id]?.[half]));
-  const done = halves.filter((half) => half?.done).length;
-  const progress =
-    done === halves.length
-      ? "Toutes les mi-temps sont validées."
-      : `${done} mi-temps ${done > 1 ? "validées" : "validée"} sur ${halves.length}`;
+  const { done, total } = halfProgress(plateau);
+  const progress = done === total ? "Toutes les mi-temps sont validées." : progressText({ done, total });
   const { day, clubs } = splitTitle(plateauName(plateau));
   return `
     <section class="page matches">
@@ -46,7 +42,7 @@ export function renderMatches(plateau) {
           </div>
           ${isOwner(plateau) ? renderDurationButton(plateau) : ""}
         </div>
-        ${pitchLine(done, halves.length)}
+        ${pitchLine(done, total)}
       </div>
       ${leftoverNotice(plateau)}
       ${renderProgram(

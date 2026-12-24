@@ -1,13 +1,10 @@
 // Parcours complet dans l'appli : npm run test:browser
-// SHOTS=dossier/prefixe- enregistre des captures d'écran au passage.
+// SHOTS=dossier/prefixe- enregistre des captures d'écran au passage (voir shot, browser.mjs).
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { launchBrowser, serveApp, until } from "./browser.mjs";
+import { SIZES, answer, assertFits, launchBrowser, pause, serveApp, shot, until } from "./browser.mjs";
 import { createFakeFirebase, setNetwork } from "./fake-firebase.mjs";
-
-const TAP_GUARD = 700; // l'appli ignore les touches doublées juste après un changement d'écran
-const SIZES = [{ width: 390, height: 844 }, { width: 360, height: 600 }];
 
 let browser;
 let app;
@@ -32,23 +29,6 @@ async function newPhone(options) {
     if (message.type() === "error" && !message.location().url.endsWith("/assets/logo.png")) errors.push(message.text());
   });
   return page;
-}
-
-async function shot(page, name, fullPage = false) {
-  if (!process.env.SHOTS) return;
-  await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: `${process.env.SHOTS}${name}.png`, fullPage });
-}
-
-async function assertFits(page) {
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, "défilement horizontal");
-  const small = await page.evaluate(() =>
-    [...document.querySelectorAll("button, a, summary, label.check, input[type=text], select")]
-      .filter((control) => control.offsetParent)
-      .filter((control) => Math.min(control.getBoundingClientRect().height, control.getBoundingClientRect().width) < 55.9)
-      .map((control) => control.id || control.className),
-  );
-  assert.deepEqual(small, [], "cibles trop petites");
 }
 
 // Les chiffres d'une colonne s'arrêtent tous au même endroit, sous leur titre : on les compare d'un coup d'œil.
@@ -90,12 +70,6 @@ const cutNames = (page) =>
       .map((name) => name.textContent),
   );
 
-const pause = (page) => page.waitForTimeout(TAP_GUARD);
-// Répond à une confirmation, une fois passé le délai pendant lequel elle ignore les touches.
-async function answer(page, value) {
-  await pause(page);
-  await page.click(`#dialog [value=${value}]`);
-}
 async function tab(page, name) {
   await pause(page);
   await page.click(`#tabs a[href$="/${name}"]`);
@@ -712,12 +686,12 @@ for (const viewport of SIZES) {
     await assertFits(page);
     await shot(page, `supprimer-fait-${size}`);
 
-    await paul.page.waitForSelector("h1:text-is('Ce plateau a été supprimé par l’organisateur')");
+    await paul.page.waitForSelector("h1:text-is('Ce plateau a été supprimé')");
     assert.equal(await paul.page.locator("#tabs:visible, #menu:visible, #dialog[open]").count(), 0);
     await assertFits(paul.page);
     await shot(paul.page, `supprime-autres-${size}`);
     await paul.page.reload();
-    await paul.page.waitForSelector("text=a été supprimé par l’organisateur");
+    await paul.page.waitForSelector("text=Ce plateau a été supprimé");
     await paul.page.click("text=Retour à l’accueil");
     await paul.page.waitForSelector(".hero");
     assert.equal(await paul.page.locator(".plateau-link, .toast").count(), 0);
@@ -725,7 +699,7 @@ for (const viewport of SIZES) {
     // Un téléphone qui n'a jamais ouvert ce plateau : le message couvre les deux cas.
     await nina.page.goto(`${app.url}#/p/${id}`);
     await nina.page.waitForSelector("text=Plateau introuvable");
-    assert.match(await nina.page.innerText("#screen"), /Le lien est incomplet, ou l’organisateur a supprimé ce plateau/);
+    assert.match(await nina.page.innerText("#screen"), /Le lien est incomplet, ou ce plateau a été supprimé/);
     await shot(nina.page, `introuvable-${size}`);
     assert.deepEqual(firebase.errors, []);
   });
@@ -873,11 +847,11 @@ test("supprimé pendant une coupure : saisies en attente annoncées une seule fo
   await answer(page, "confirm");
   await until(() => firebase.get(`plateaux/${id}`), null);
   await setNetwork(paul.page, true);
-  await paul.page.waitForSelector("h1:has-text('a été supprimé par l’organisateur')");
+  await paul.page.waitForSelector("h1:text-is('Ce plateau a été supprimé')");
   await paul.page.waitForSelector(".toast");
   await paul.page.waitForTimeout(1_000);
   assert.equal(await paul.page.locator(".toast").count(), 1);
-  assert.match(await textOf(paul.page, ".toast p"), /^Plateau du .* Champs a été supprimé par l’organisateur : vos saisies pas encore envoyées/);
+  assert.match(await textOf(paul.page, ".toast p"), /^Plateau du .* Champs a été supprimé : vos saisies pas encore envoyées/);
   assert.equal(await paul.page.locator("#offline:visible").count(), 0);
   await assertFits(paul.page);
   const [toast, heading] = [await paul.page.locator(".toast").boundingBox(), await paul.page.locator("h1").boundingBox()];
