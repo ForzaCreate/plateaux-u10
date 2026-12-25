@@ -109,7 +109,7 @@ function renderMatchLink(fixture, pitch, halfKey, { terrains, teams, matchSec },
   return `
     <a class="match match-link" data-state="${halfState(half)}" id="match-${esc(fixture.id)}-${halfKey}" href="${matchesUrl()}/${esc(fixture.id)}/${halfKey}">
       <span class="match-head">
-        ${terrains === 2 ? `<span>Terrain ${pitch + 1}</span>` : ""}
+        ${terrains > 1 ? `<span>Terrain ${pitch + 1}</span>` : ""}
         ${stateTag(half, matchSec)}
       </span>
       <span class="match-teams">${teamBar(a, score("a", "b"))}${teamBar(b, score("b", "a"))}</span>

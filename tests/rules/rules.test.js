@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PALETTE } from "../../js/fixtures.js";
-import { applyConfig, applyToHalf, newPlateau, setDone } from "../../js/state.js";
+import { applyConfig, applyToHalf, newPlateau, setDone, withoutClub } from "../../js/state.js";
 import { canRead, canWrite, getAt, setAt } from "./evaluator.mjs";
 
 const clubs = [
@@ -169,7 +169,9 @@ test("4 et 5 clubs : pas de sixième club, pas de trou, pas plus de 45 rencontre
   for (const plateau of [
     wrong({ clubs: [...full.config.clubs, { ...extra[0], name: "Lagny" }] }),
     wrong({ clubs: { 0: clubs[0], 1: clubs[1], 2: clubs[2], 4: extra[1] } }),
-    wrong({ clubs: full.config.clubs.slice(0, 2) }),
+    wrong({ clubs: { 0: clubs[0], 1: clubs[1], 3: extra[0] } }),
+    wrong({ clubs: { 0: clubs[0], 2: clubs[2] } }),
+    wrong({ clubs: full.config.clubs.slice(0, 1) }),
     wrong({ fixtures: [...full.config.fixtures, first] }),
     ...["5", "9"].map((n) => wrong({ fixtures: [{ ...first, id: `c${n}t1-c0t1` }] })),
     wrong({ fixtures: [{ ...first, a: "c5t1" }] }),
@@ -211,11 +213,11 @@ test("mise en place : rien d'autre, même de la part du créateur", () => {
     { ...plateau, autre: 1 },
     withConfig({ autre: html }),
     withConfig({ clubs: "zzz" }),
-    withConfig({ clubs: clubs.slice(0, 2) }),
+    withConfig({ clubs: clubs.slice(0, 1) }),
     withConfig({ clubs: [...clubs, clubs[1], clubs[1], clubs[1]] }),
     withConfig({ clubs: { ...clubs, x: clubs[1] } }),
     withConfig({ clubs: [clubs[0], clubs[1], "zzz"] }),
-    ...[html, 3, "2", null].map((terrains) => withConfig({ terrains })),
+    ...[html, 0, 4, 2.5, "2", "3", null].map((terrains) => withConfig({ terrains })),
     ...["non", null].map((sameClub) => withConfig({ sameClub })),
     ...["", "x".repeat(31), 3, null, { a: 1 }].map((name) => withClub(1, { name })),
     ...[0, 3, "2", null].map((teams) => withClub(1, { teams })),
@@ -425,10 +427,95 @@ test("règles publiées avant le mode administrateur : l'entrée du téléphone 
 
 test("mode administrateur : les règles des plateaux n'ont changé que pour la liste et la suppression", () => {
   const before = rulesOf("regles-avant-administration.json").plateaux;
-  const { ".read": list, ...plateaux } = rulesOf("../../database.rules.json").plateaux;
+  const { ".read": list, ...plateaux } = rulesOf("regles-avant-deux-clubs.json").plateaux;
   assert.match(list, /admin\/code/);
   const { ".write": write, ...others } = plateaux.$id;
   const { ".write": previous, ...expected } = before.$id;
   assert.deepEqual(others, expected);
   assert.ok(write.startsWith(`${previous.slice(0, -1)} || (!newData.exists() && `), write);
+});
+
+// --- 2 clubs, 3 terrains ---
+
+const beforeTwoClubs = rulesOf("regles-avant-deux-clubs.json");
+const twoClubs = (sizes, changes) =>
+  newPlateau({ clubs: sizes.map((teams, i) => ({ ...clubs[i], teams })), terrains: 2, sameClub: true, ...changes }, "camille", "p", 1);
+
+test("2 clubs : création et scores, avec 1 ou 2 équipes ; les règles d'avant refusent", () => {
+  for (const sizes of [[1, 1], [2, 1], [1, 2], [2, 2]]) {
+    const next = twoClubs(sizes);
+    allowed({}, PLATEAU, next, "camille");
+    refused({}, PLATEAU, next, "paul");
+    refused({}, PLATEAU, next, "camille", beforeTwoClubs);
+    const created = setAt({}, PLATEAU, next);
+    for (const { id } of next.config.fixtures) allowed(created, `${PLATEAU}/scores/${id}/h2`, validated(1, 0, "paul"), "paul");
+  }
+});
+
+test("de 3 à 2 clubs, scores compris, puis de nouveau 3 ; les règles d'avant refusent le retrait", () => {
+  const scored = setAt(setAt(db, HALF, validated(1, 0, "paul")), `${PLATEAU}/scores/c2t1-c0t1/h1`, validated(3, 1, "paul"));
+  for (const removed of [1, 2]) {
+    const origins = [0, 1, 2].filter((index) => index !== removed);
+    const next = applyConfig(getAt(scored, PLATEAU), { ...config, clubs: withoutClub(clubs, removed), previous: { clubs, origins } });
+    assert.equal(Object.keys(next.scores).length, 1);
+    allowed(scored, PLATEAU, next, "camille");
+    refused(scored, PLATEAU, next, "camille", beforeTwoClubs);
+    const smaller = setAt({}, PLATEAU, next);
+    const back = [...next.config.clubs, extra[0]];
+    allowed(smaller, PLATEAU, applyConfig(next, { ...config, clubs: back, previous: { clubs: next.config.clubs, origins: [0, 1, null] } }), "camille");
+  }
+});
+
+test("3 terrains : acceptés, les règles d'avant refusent", () => {
+  for (const terrains of [1, 2, 3]) allowed({}, PLATEAU, newPlateau({ ...config, terrains }, "camille", "p", 1), "camille");
+  refused({}, PLATEAU, newPlateau({ ...config, terrains: 3 }, "camille", "p", 1), "camille", beforeTwoClubs);
+  allowed(db, `${PLATEAU}/config/terrains`, 3, "camille");
+  refused(db, `${PLATEAU}/config/terrains`, 3, "paul");
+});
+
+// --- Par niveau ---
+
+test("par niveau : levels est facultatif et booléen, réservé au créateur ; les règles d'avant le refusent", () => {
+  for (const levels of [undefined, true]) allowed({}, PLATEAU, newPlateau({ ...config, levels }, "camille", "p", 1), "camille");
+  allowed({}, PLATEAU, withConfig({ levels: false }), "camille");
+  allowed({}, PLATEAU, withConfig({ levels: null }), "camille"); // absent
+  for (const levels of ["true", "", "<img src=x onerror=alert(1)>", 1, 0, 1e300, { a: true }, [true], { ".value": true }]) {
+    refused({}, PLATEAU, withConfig({ levels }), "camille");
+    refused(db, `${PLATEAU}/config/levels`, levels, "camille");
+  }
+  refused({}, PLATEAU, { ...plateau, levels: true }, "camille"); // ailleurs que dans config
+  refused({}, PLATEAU, withConfig({ level: true }), "camille");
+  refused(db, `${PLATEAU}/config/levels`, true, "paul");
+  refused({}, PLATEAU, newPlateau({ ...config, levels: true }, "camille", "p", 1), "camille", beforeTwoClubs);
+  allowed({}, PLATEAU, newPlateau({ ...config, levels: false }, "camille", "p", 1), "camille", beforeTwoClubs);
+});
+
+test("par niveau avec des scores : rien ne se perd, dans les deux sens, y compris ceux qu'un autre a validés", () => {
+  const full = big(five);
+  const scores = Object.fromEntries(full.config.fixtures.map(({ id }) => [id, { h1: validated(1, 0, "paul"), h2: open(2, 1) }]));
+  const scored = { ...full, scores };
+  const next = applyConfig(scored, { ...full.config, fixtures: undefined, levels: true });
+  assert.equal(next.config.fixtures.filter(({ mode }) => mode !== "off").length, 20);
+  assert.equal(Object.keys(next.scores).length, 45);
+  allowed(setAt({}, PLATEAU, scored), PLATEAU, next, "camille");
+  const saved = setAt({}, PLATEAU, next);
+  allowed(saved, `${PLATEAU}/scores/c0t2-c1t2/h2`, open(3, 1), "lea");
+  const back = applyConfig(next, { ...next.config, fixtures: undefined, levels: false });
+  assert.deepEqual(back.scores, scores);
+  allowed(saved, PLATEAU, back, "camille");
+});
+
+test("2 clubs, 3 terrains et par niveau : rien d'autre ne change dans les règles", () => {
+  const after = structuredClone(rulesOf("../../database.rules.json"));
+  const [now, before] = [after, beforeTwoClubs].map((rules) => rules.plateaux.$id.config);
+  assert.equal(now.clubs[".validate"], "newData.hasChildren(['0', '1'])");
+  assert.equal(now.clubs.$club[".validate"].replace("($club === '3' && newData.parent().child('2').exists())", "$club === '3'"), before.clubs.$club[".validate"]);
+  assert.equal(now.terrains[".validate"], `${before.terrains[".validate"]} || newData.val() === 3`);
+  assert.deepEqual(now.levels, { ".validate": "newData.isBoolean()" });
+  assert.equal(now[".validate"], before[".validate"], "levels n'est pas exigé");
+  delete now.levels;
+  now.clubs[".validate"] = before.clubs[".validate"];
+  now.clubs.$club[".validate"] = before.clubs.$club[".validate"];
+  now.terrains[".validate"] = before.terrains[".validate"];
+  assert.deepEqual(after, beforeTwoClubs);
 });

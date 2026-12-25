@@ -674,6 +674,16 @@ body:has(.deleted) .toasts:has(.toast) {
   accent-color: var(--navy);
 }
 
+/* Par niveau : la seule équipe 2 du plateau ne jouerait pas. */
+.lone-second {
+  padding-left: 12px;
+  border-left: 4px solid var(--danger);
+}
+
+.lone-second:empty {
+  display: none;
+}
+
 /* Équipe : son maillot et son nom, à l'encre. En aplat seulement là où elle joue (sections 6 et 7). */
 
 .team {
@@ -1249,6 +1259,23 @@ h2 + .hint {
 
 .rotations[data-terrains="2"] .pitches > :first-child {
   padding-right: 9px;
+}
+
+/* Trois terrains : trois colonnes seraient illisibles sur un téléphone. Les matchs s'empilent, et les deux équipes
+   de chacun se font face, aussi larges que sur deux terrains. */
+.rotations[data-terrains="3"] .pitches {
+  gap: 8px;
+}
+
+.rotations[data-terrains="3"] .pitches > * + * {
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+  border-left: 0;
+}
+
+.rotations[data-terrains="3"] .rotation:not(.is-current) .match-teams {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 14px;
 }
 
 .rotation .team {
@@ -2057,7 +2084,7 @@ main:has(.scoring) {
 }
 
 .standing .col-average,
-.standing [data-scope="firsts"] .col-rank + col + col {
+.standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-rank + col + col {
   width: 2.375rem;
 }
 
@@ -2198,15 +2225,15 @@ main:has(.scoring) {
     width: 2.375rem;
   }
 
-  .standing [data-scope="firsts"] .col-1 {
+  .standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-1 {
     width: 0.9375rem;
   }
 
-  .standing [data-scope="firsts"] .col-2 {
+  .standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-2 {
     width: 1.3125rem;
   }
 
-  .standing [data-scope="firsts"] .col-diff {
+  .standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-diff {
     width: 1.75rem;
   }
 
@@ -2311,7 +2338,7 @@ main:has(.scoring) {
     width: 2.25rem;
   }
 
-  .standing table[data-hundreds][data-scope="firsts"] .col-rank + col + col {
+  .standing table[data-hundreds]:is([data-scope="firsts"], [data-scope="seconds"]) .col-rank + col + col {
     width: 1.75rem;
   }
 
@@ -2320,13 +2347,13 @@ main:has(.scoring) {
   }
 }
 
-/* « Équipes 1 » a la forme en plus ; avec des demi-matchs, les chiffres sont déjà plus petits. */
+/* « Équipes 1 » et « Équipes 2 » ont la forme en plus ; avec des demi-matchs, les chiffres sont déjà plus petits. */
 @media screen and (max-width: 389px) {
-  .standing table[data-hundreds]:is([data-halves], [data-scope="firsts"])[data-scope] :is(.col-1, .col-2) + .col-2 {
+  .standing table[data-hundreds]:is([data-halves], [data-scope="firsts"], [data-scope="seconds"])[data-scope] :is(.col-1, .col-2) + .col-2 {
     width: 1.5rem;
   }
 
-  .standing table[data-hundreds]:is([data-halves], [data-scope="firsts"])[data-scope] .col-diff {
+  .standing table[data-hundreds]:is([data-halves], [data-scope="firsts"], [data-scope="seconds"])[data-scope] .col-diff {
     width: 2.125rem;
   }
 }
@@ -2350,7 +2377,7 @@ main:has(.scoring) {
 
   .standing .col-diff,
   .standing .col-average,
-  .standing [data-scope="firsts"] .col-rank + col + col {
+  .standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-rank + col + col {
     width: 3.5rem;
   }
 
@@ -2976,8 +3003,13 @@ main:has(.scoring) {
     line-height: 1.35;
   }
 
-  .standing + .standing + .rules {
+  .standing:first-child + .standing + .rules {
     grid-column: 1 / -1;
+  }
+
+  /* Par niveau : « Général » passe dessous, à gauche, et la règle du jeu à sa droite. */
+  .print-standings:has([data-scope="seconds"]):has([data-halves]) {
+    grid-template-columns: minmax(0, 11.5fr) minmax(0, 10fr);
   }
 
   .rules ul {

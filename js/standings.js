@@ -41,6 +41,7 @@ const perMatch = (row, key) => row[key] / row.played;
 // Critères de classement : négatif si p passe avant q, 0 si rien ne les départage.
 export const COMPARE = {
   firsts: (p, q) => q.pts - p.pts || q.diff - p.diff || q.tf - p.tf || p.ta - q.ta,
+  seconds: (p, q) => COMPARE.firsts(p, q),
   all: (p, q) =>
     q.avg - p.avg ||
     perMatch(q, "diff") - perMatch(p, "diff") ||
@@ -48,21 +49,25 @@ export const COMPARE = {
     perMatch(p, "ta") - perMatch(q, "ta"),
 };
 
-// Vrai si la rencontre compte au classement des équipes 1 : une rencontre complète, ou toute rencontre jouée en
-// match sec (matchSec : voir isMatchSec).
-export function countsForFirsts({ a, b, mode }, teams, matchSec = false) {
-  return (matchSec ? mode !== "off" : mode === "full") && [a, b].every((id) => teams.find((team) => team.id === id)?.isFirst);
+// Les équipes de chaque classement.
+const IN_SCOPE = { firsts: (team) => team.isFirst, seconds: (team) => !team.isFirst, all: () => true };
+
+// Vrai si la rencontre compte au classement « scope ». Pour « firsts » et « seconds » : une rencontre complète, ou
+// toute rencontre jouée en match sec (matchSec : voir isMatchSec), entre deux équipes de ce classement.
+export function countsFor(scope, { a, b, mode }, teams, matchSec = false) {
+  const isLongEnough = mode === "full" || (mode !== "off" && (matchSec || scope === "all"));
+  return isLongEnough && [a, b].every((id) => teams.some((team) => team.id === id && IN_SCOPE[scope](team)));
 }
 
-// scope « firsts » : équipes 1 et rencontres entre elles (voir countsForFirsts) ;
+// scope « firsts » : équipes 1 et rencontres entre elles (voir countsFor) ;
+// scope « seconds » : de même pour les équipes 2, sur un plateau par niveau ;
 // scope « all » : toutes les équipes, classées à la moyenne par match.
 // fixtures : toutes les rencontres du plateau, car le poids de chacune dépend du format.
 export function computeStandings(teams, fixtures, scores, scope) {
   const matchSec = isMatchSec(fixtures);
-  const firsts = scope === "firsts";
   const rows = new Map(
     teams
-      .filter((team) => !firsts || team.isFirst)
+      .filter((team) => IN_SCOPE[scope](team))
       .map((team) => [
         team.id,
         { team, played: 0, won: 0, drawn: 0, lost: 0, pts: 0, tf: 0, ta: 0, diff: 0, avg: 0 },
@@ -70,11 +75,10 @@ export function computeStandings(teams, fixtures, scores, scope) {
   );
 
   for (const fixture of fixtures) {
-    if (firsts && !countsForFirsts(fixture, teams, matchSec)) continue;
+    const result = matchResult(fixture, scores);
+    if (!result || !countsFor(scope, fixture, teams, matchSec)) continue;
     const a = rows.get(fixture.a);
     const b = rows.get(fixture.b);
-    const result = matchResult(fixture, scores);
-    if (!a || !b || !result) continue;
     const weight = weightOf(fixture, matchSec);
     addMatch(a, result.a, result.b, weight);
     addMatch(b, result.b, result.a, weight);

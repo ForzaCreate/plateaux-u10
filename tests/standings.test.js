@@ -197,6 +197,46 @@ test("plateau mixte : firsts ne compte que les rencontres « full », all compte
   }
 });
 
+// Trois équipes 2 (Noisy 2, Neuilly 2, Meaux 2) et Champs, qui n'a qu'une équipe.
+const levelTeams = buildTeams([
+  { name: "Noisy-le-Grand", teams: 2 },
+  { name: "Neuilly", teams: 2, color: "#b91c1c" },
+  { name: "Champs", teams: 1, color: "#facc15" },
+  { name: "Meaux", teams: 2, color: "#111827" },
+]);
+const seconds = (list, sheet) =>
+  computeStandings(levelTeams, list, sheet, "seconds").map((r) => [r.team.name, r.played, r.won, r.drawn, r.lost, r.pts, r.tf, r.ta, r.diff]);
+
+test("par niveau : « Équipes 2 », calculé à la main", () => {
+  const list = generateFixtures(levelTeams, { sameClub: false, levels: true });
+  const sheet = {
+    "c0t2-c1t2": { h1: done(2, 1), h2: done(0, 1) }, // Noisy 2 – Neuilly 2 : 2-2
+    "c0t2-c3t2": { h1: done(1, 0), h2: done(3, 1) }, // Noisy 2 – Meaux 2 : 4-1
+    "c1t2-c3t2": { h1: done(0, 2), h2: done(1, 1) }, // Neuilly 2 – Meaux 2 : 1-3
+    "c0t1-c1t1": { h1: done(9, 0), h2: done(9, 0) }, // entre équipes 1 : ne compte pas ici
+  };
+  assert.deepEqual(seconds(list, sheet), [
+    ["Noisy-le-Grand 2", 2, 1, 1, 0, 4, 6, 3, 3],
+    ["Meaux 2", 2, 1, 0, 1, 3, 4, 5, -1],
+    ["Neuilly 2", 2, 0, 1, 1, 1, 3, 5, -2],
+  ]);
+  const firsts = computeStandings(levelTeams, list, sheet, "firsts");
+  assert.deepEqual(firsts.map((r) => [r.team.id, r.played, r.pts]), [["c0t1", 1, 3], ["c1t1", 1, 0], ["c2t1", 0, 0], ["c3t1", 0, 0]]);
+  // Une mi-temps seule, choisie à la main, n'y compte pas plus que dans « Équipes 1 ».
+  const cut = list.map((f) => (f.id === "c0t2-c1t2" ? { ...f, mode: "half1" } : f));
+  assert.deepEqual(seconds(cut, sheet).map(([name, played, , , , pts]) => [name, played, pts]), [["Noisy-le-Grand 2", 1, 3], ["Meaux 2", 2, 3], ["Neuilly 2", 1, 0]]);
+});
+
+test("par niveau en match sec : « Équipes 2 » compte chaque rencontre en entier", () => {
+  const list = generateFixtures(levelTeams, { sameClub: false, matchSec: true, levels: true });
+  const sheet = { "c0t2-c1t2": { h1: done(1, 0) }, "c0t2-c3t2": { h1: done(0, 0) } };
+  assert.deepEqual(seconds(list, sheet), [
+    ["Noisy-le-Grand 2", 2, 1, 1, 0, 4, 1, 0, 1],
+    ["Meaux 2", 1, 0, 1, 0, 1, 0, 0, 0],
+    ["Neuilly 2", 1, 0, 0, 1, 0, 0, 1, -1],
+  ]);
+});
+
 test("scores absents (plateau neuf) : aucun match compté", () => {
   for (const empty of [undefined, null]) {
     assert.equal(matchResult(fx[0], empty), null);
@@ -204,4 +244,43 @@ test("scores absents (plateau neuf) : aucun match compté", () => {
       assert.ok(computeStandings(teams, fx, empty, scope).every((r) => r.played === 0));
     }
   }
+});
+
+// Une équipe seule joue une demie contre chaque équipe 2. S gagne tous ses matchs (1-0 par mi-temps), les autres font 0-0.
+function playAll(sizes, winner) {
+  const squad = buildTeams(sizes.map((count, i) => ({ name: `Club ${i}`, teams: count, color: "#000000" })));
+  const list = generateFixtures(squad, { sameClub: false });
+  const sheet = Object.fromEntries(
+    list.map(({ id, a, b, mode }) => {
+      const half = done(Number(a === winner), Number(b === winner));
+      return [id, { ...(mode !== "half2" && { h1: half }), ...(mode !== "half1" && { h2: half }) }];
+    }),
+  );
+  const figures = (scope) =>
+    Object.fromEntries(computeStandings(squad, list, sheet, scope).map((r) => [r.team.id, [r.played, r.won, r.drawn, r.lost, r.pts, r.tf, r.ta]]));
+  return { all: figures("all"), firsts: figures("firsts") };
+}
+
+test("2+2+2+1 tout joué, calculé à la main", () => {
+  const { all, firsts } = playAll([2, 2, 2, 1], "c3t1");
+  assert.deepEqual(all.c3t1, [4.5, 4.5, 0, 0, 13.5, 9, 0]); // 3 complets et 3 demies
+  for (const id of ["c0t1", "c1t1", "c2t1"]) assert.deepEqual(all[id], [5, 0, 4, 1, 4, 0, 2], id);
+  for (const id of ["c0t2", "c1t2", "c2t2"]) assert.deepEqual(all[id], [4.5, 0, 4, 0.5, 4, 0, 1], id);
+  assert.deepEqual(firsts, { c3t1: [3, 3, 0, 0, 9, 6, 0], c0t1: [3, 0, 2, 1, 2, 0, 2], c1t1: [3, 0, 2, 1, 2, 0, 2], c2t1: [3, 0, 2, 1, 2, 0, 2] });
+});
+
+test("2+2+1+1 tout joué, calculé à la main", () => {
+  const { all, firsts } = playAll([2, 2, 1, 1], "c2t1");
+  assert.deepEqual(all.c2t1, [4, 4, 0, 0, 12, 8, 0]); // 3 complets et 2 demies
+  assert.deepEqual(all.c3t1, [4, 0, 3, 1, 3, 0, 2]); // 3 complets et 2 demies
+  for (const id of ["c0t1", "c1t1"]) assert.deepEqual(all[id], [4, 0, 3, 1, 3, 0, 2], id);
+  for (const id of ["c0t2", "c1t2"]) assert.deepEqual(all[id], [3, 0, 2.5, 0.5, 2.5, 0, 1], id);
+  assert.deepEqual(firsts.c2t1, [3, 3, 0, 0, 9, 6, 0]);
+  for (const id of ["c0t1", "c1t1", "c3t1"]) assert.deepEqual(firsts[id], [3, 0, 2, 1, 2, 0, 2], id);
+});
+
+test("2 clubs à deux équipes : « Équipes 1 » tient en deux lignes, un seul match", () => {
+  const { all, firsts } = playAll([2, 2], "c0t1");
+  assert.deepEqual(firsts, { c0t1: [1, 1, 0, 0, 3, 2, 0], c1t1: [1, 0, 0, 1, 0, 0, 2] });
+  assert.deepEqual(all.c0t1, [2, 2, 0, 0, 6, 4, 0]);
 });

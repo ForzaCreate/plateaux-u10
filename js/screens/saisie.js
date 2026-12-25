@@ -146,7 +146,7 @@ export function renderScoring(plateau) {
   const rotation = rotations.findIndex((ids) => ids.includes(fixture.id));
   const place = [
     `Rotation ${rotation + 1}`,
-    config.terrains === 2 && `terrain ${rotations[rotation].indexOf(fixture.id) + 1}`,
+    config.terrains > 1 && `terrain ${rotations[rotation].indexOf(fixture.id) + 1}`,
     fixture.mode !== "full" && !matchSec && "une seule mi-temps",
   ];
   return `

@@ -39,7 +39,7 @@ export const teamsOf = (fixture, teams) => [fixture.a, fixture.b].map((id) => te
 // --- Programme ---
 
 // Les séries et leurs rotations (une seule série, sans titre, en match sec), communes à l'aperçu et à la liste des matchs.
-// renderMatch(rencontre, terrain, mi-temps) ; current : rotation à mettre en avant.
+// À partir de deux terrains, chacun est nommé. renderMatch(rencontre, terrain, mi-temps) ; current : rotation à mettre en avant.
 export function renderProgram(program, plan, renderMatch, current = null) {
   const series = program.map(
     ({ half, title, note, rotations }) => `
@@ -64,7 +64,7 @@ export function renderProgram(program, plan, renderMatch, current = null) {
 
 function renderRotation(rotation, { terrains, fixtures, teams }, renderMatch, isCurrent) {
   const resting = restingTeams(rotation, fixtures, teams).map((team) => esc(team.name).replace(/ (\d)$/, "\u00a0$1"));
-  const free = terrains === 2 && rotation.length === 1 ? `<div class="match match-free">Terrain 2 libre</div>` : "";
+  const free = Array.from({ length: terrains - rotation.length }, (_, index) => `<div class="match match-free">Terrain ${rotation.length + index + 1} libre</div>`).join("");
   const matches = rotation.map((id, pitch) => renderMatch(fixtures.find((f) => f.id === id), pitch));
   return `
     <li class="rotation ${isCurrent ? "is-current" : ""}" ${isCurrent ? `aria-current="step"` : ""}>

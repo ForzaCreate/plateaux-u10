@@ -44,7 +44,7 @@ const renderForm = (outcomes) =>
     : `<span class="form" role="img" aria-label="${outcomes.map((outcome) => OUTCOMES[outcome]).join(", ")}">${outcomes.map(dot).join("")}</span>`;
 
 // La première colonne est la valeur qui classe les équipes : elle est mise en avant.
-const SCOPES = { firsts: [POINTS, ...COUNTS], all: [AVERAGE, POINTS, ...COUNTS] };
+const SCOPES = { firsts: [POINTS, ...COUNTS], seconds: [POINTS, ...COUNTS], all: [AVERAGE, POINTS, ...COUNTS] };
 
 export function renderStandings(plateau) {
   return `
@@ -99,7 +99,7 @@ function renderTable({ scope, title, rows, ranks, progress }, form) {
     </div>`;
 }
 
-function renderRules({ single, matchSec, excluded, teams, halfMatchNote }) {
+function renderRules({ single, hasSeconds, matchSec, excluded, teams, halfMatchNote }) {
   const legend = SCOPES[single ? "firsts" : "all"].map(({ short, long }) => `<span class="nowrap"><b>${short}</b> ${long}</span>`).join(", ");
   return `
     <div class="rules">
@@ -111,16 +111,16 @@ function renderRules({ single, matchSec, excluded, teams, halfMatchNote }) {
         matchSec ? "Un match compte dès qu’il est validé." : "Un match additionne ses deux mi-temps et compte dès qu’elles sont validées."
       }${halfMatchNote ? ` ${halfMatchNote}` : ""}
         En cas d’égalité : différence d’essais, puis essais marqués, puis essais encaissés${single ? "" : " (par match dans le classement à la moyenne)"}.</p>
-      ${excluded.length > 0 ? (matchSec ? `<p>${FIRSTS_ONLY}</p>` : renderExcluded({ single, excluded, teams })) : ""}
+      ${excluded.length > 0 ? (matchSec ? `<p>${FIRSTS_ONLY}</p>` : renderExcluded({ single, hasSeconds, excluded, teams })) : ""}
     </div>`;
 }
 
-function renderExcluded({ single, excluded, teams }) {
+function renderExcluded({ single, hasSeconds, excluded, teams }) {
   const items = excluded.map((fixture) => {
     const names = teamsOf(fixture, teams).map((team) => esc(team.name));
     return `<li>${names.join(" – ")}${fixture.mode === "full" ? "" : ` <span class="nowrap">(une seule mi-temps)</span>`}</li>`;
   });
   return `
-    <p>${excludedTitle(single)}</p>
+    <p>${excludedTitle({ single, hasSeconds })}</p>
     <ul>${items.join("")}</ul>`;
 }

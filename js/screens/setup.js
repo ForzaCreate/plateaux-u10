@@ -1,9 +1,9 @@
 // Écran : mise en place d'un plateau.
 
 import { app, ignoreTaps, isOwner, show } from "../app.js";
-import { NOISY_COLORS, PALETTE, buildTeams, generateFixtures } from "../fixtures.js";
+import { NOISY_COLORS, PALETTE, buildTeams, generateFixtures, isAcrossLevels, isByLevel, isPastOrder, orderFixtures } from "../fixtures.js";
 import { isMatchSec } from "../standings.js";
-import { MAX_CLUBS, MIN_CLUBS, applyConfig, hasClubConflict, newPlateau, teamRenumbering, validateClubs } from "../state.js";
+import { MAX_CLUBS, MIN_CLUBS, TERRAINS, applyConfig, hasClubConflict, newPlateau, teamRenumbering, validateClubs, withKeys, withoutClub } from "../state.js";
 import { CLUBS_CHANGED, createPlateau, randomId, saveConfig, userMessage } from "../store.js";
 import {
   HALF_MATCH,
@@ -15,12 +15,15 @@ import {
   durationText,
   escapeHtml as esc,
   fixtureChoice,
+  lengthChanges,
+  levelChanges,
   lostHalves,
   moveFixture,
   rememberNames,
   removeClubFrom,
   rotationCount,
   sameFixtures,
+  sameOrder,
   scoreChanges,
   setFixtureChoice,
   switchFormat,
@@ -54,13 +57,24 @@ const FORMATS = [
   ["match-sec", `Match sec<br /><span class="nowrap">(1 mi-temps)</span>`],
 ];
 
+const PAIRINGS = [["toutes", `Toutes <span class="nowrap">les équipes</span>`], ["par-niveau", "Par niveau"]];
+
 const screen = document.querySelector("#screen");
 
-// --- Brouillon : { clubs, terrains, sameClub, halfMinutes, fixtures, adjusting, matchSec, notice, origins, startClubs } ---
+// --- Brouillon : { clubs, terrains, sameClub, levels, halfMinutes, fixtures, adjusting, matchSec, notice, origins, startClubs, startFixtures, savedOrder, oldModes, hadShorts, handOrder, moved, beforeMoves, otherPairing, twoHalves } ---
 // matchSec : le format, qui se lit dans les rencontres (voir isMatchSec) ; le brouillon ne le retient que pour ne pas
 // en changer pendant que toutes les rencontres sont supprimées. Il n'est pas enregistré.
-// startClubs : clubs du plateau à l'ouverture de l'écran (absent pour un nouveau plateau) ; origins : pour
+// startClubs, startFixtures : clubs et rencontres du plateau à l'ouverture de l'écran (absents pour un nouveau plateau) ; origins : pour
 // chaque club du brouillon, sa place dans startClubs, ou null s'il est ajouté (voir teamRenumbering).
+// savedOrder : l'ordre des rencontres est encore celui du plateau enregistré.
+// handOrder : l'ordre a été choisi à la main, ici ou (d'après isReordered, à l'ouverture) avant ; il est gardé quand les
+// équipes changent. moved : il l'a été ici, avec les flèches ; seul celui-là peut être dit perdu.
+// beforeMoves : { fixtures, handOrder } d'avant le premier déplacement, tant que moved est vrai.
+// oldModes : les durées du plateau datent d'une version qui proposait tout en « Complet » (voir hasOldModes).
+// hadShorts : le plateau enregistré, en aller-retour, a déjà des rencontres d'une seule mi-temps.
+// otherPairing : les rencontres de l'autre choix (« Toutes les équipes » ou « Par niveau »), telles qu'on les a quittées ;
+// absent dès qu'une rencontre a changé depuis.
+// twoHalves : pendant un passage par le match sec, les durées de l'aller-retour (remembered, voir switchFormat).
 
 const LOST_ADJUSTMENTS = "Vos ajustements sur les rencontres retirées sont perdus. Vérifiez l’ordre des rencontres.";
 
@@ -81,24 +95,62 @@ export function newDraft() {
   return { ...draft, fixtures: proposedFixtures(draft) };
 }
 
-export const draftFrom = (plateau) => ({
-  ...structuredClone(plateau.config),
-  matchSec: isMatchSec(plateau.config.fixtures),
-  halfMinutes: halfMinutesOf(plateau),
-  adjusting: false,
-  origins: plateau.config.clubs.map((_, index) => index),
-  startClubs: plateau.config.clubs,
-});
+export function draftFrom(plateau) {
+  const draft = {
+    ...structuredClone(plateau.config),
+    matchSec: isMatchSec(plateau.config.fixtures),
+    halfMinutes: halfMinutesOf(plateau),
+    adjusting: false,
+    fixtures: plateau.config.fixtures.filter((fixture) => !isByLevel(plateau.config) || !isAcrossLevels(fixture)), // voir applyConfig
+    origins: plateau.config.clubs.map((_, index) => index),
+    startClubs: plateau.config.clubs,
+    startFixtures: plateau.config.fixtures,
+  };
+  return { ...draft, savedOrder: true, handOrder: isReordered(draft), oldModes: hasOldModes(draft), hadShorts: !draft.matchSec && draft.fixtures.some(isShort) };
+}
 
 const draftTeams = (draft) => buildTeams(validateClubs(draft.clubs).clubs);
 const proposedFixtures = (draft, matchSec = draft.matchSec) =>
-  generateFixtures(draftTeams(draft), { sameClub: draft.sameClub, matchSec });
+  generateFixtures(draftTeams(draft), { sameClub: draft.sameClub, levels: draft.levels, matchSec, terrains: draft.terrains });
 const isAdjusted = (draft) => !sameFixtures(draft.fixtures, proposedFixtures(draft));
 
-const draftConfig = ({ clubs, terrains, sameClub, halfMinutes, fixtures, origins, startClubs }) => ({
-  clubs: validateClubs(clubs).clubs,
+const isShort = (fixture) => fixtureChoice(fixture) === "half";
+
+// Les mêmes rencontres, avec leurs durées et leurs suppressions, dans l'ordre proposé.
+const arrangeFor = (draft) => (fixtures) => orderFixtures(fixtures, draftTeams(draft), draft.terrains);
+// Vrai si l'ordre n'est aucun de ceux que l'appli propose, ou proposait. Un plateau garde son ordre quand son nombre de
+// terrains ou son format change : les autres réglages comptent donc aussi.
+const isReordered = (draft) => {
+  const { fixtures } = draft;
+  const isSame = (list) => sameOrder(fixtures, list);
+  const isProposed = TERRAINS.some((terrains) => [false, true].some((matchSec) => isSame(proposedFixtures({ ...draft, terrains }, matchSec))));
+  return !isProposed && !isSame(arrangeFor(draft)(fixtures)) && !isPastOrder(fixtures, draftTeams(draft));
+};
+// L'ordre d'un plateau enregistré ne change qu'avec ses équipes, ou à la demande (« Revenir à l'ordre proposé »).
+const keepsOrder = (draft) => draft.savedOrder || draft.handOrder;
+
+// Avant que chaque club à une équipe joue une seule mi-temps contre les équipes 2, seul 2 + 2 + 1 avait des demies.
+// Un plateau de cette époque n'en a aucune : ses « Complet » n'ont pas été choisis à la main.
+function hasOldModes(draft) {
+  const halves = proposedFixtures(draft).filter(isShort);
+  const isTwoTwoOne = draft.clubs.length === 3 && halves.length === 2 && draftTeams(draft).length === 5;
+  if (draft.matchSec || halves.length === 0 || isTwoTwoOne) return false;
+  const stored = halves.map(({ id }) => draft.fixtures.find((fixture) => fixture.id === id)?.mode);
+  return stored.includes("full") && stored.every((mode) => mode === "full" || mode === "off");
+}
+
+// Ce que proposait l'appli qui a enregistré ce plateau : dans un format, les durées d'avant tout ajustement. Essayer le
+// match sec puis revenir à l'aller-retour rend ainsi le plateau tel qu'il était, sans demies nouvelles.
+function initialProposal(draft, matchSec = draft.matchSec) {
+  const proposed = proposedFixtures(draft, matchSec);
+  return draft.oldModes && !matchSec ? proposed.map((fixture) => ({ ...fixture, mode: "full" })) : proposed;
+}
+
+const draftConfig = ({ clubs, terrains, sameClub, levels, halfMinutes, fixtures, origins, startClubs }) => ({
+  clubs: withKeys(validateClubs(clubs).clubs),
   terrains,
   sameClub,
+  levels,
   fixtures,
   halfMinutes,
   ...(startClubs && { previous: { clubs: startClubs, origins } }),
@@ -109,6 +161,18 @@ function setupError(draft) {
   if (!ok) return error;
   if (draft.fixtures.every((f) => f.mode === "off")) return "Gardez au moins une rencontre";
   return "";
+}
+
+// Par niveau, la seule équipe 2 du plateau : elle n'a personne à rencontrer.
+function loneSecond(draft) {
+  const seconds = draftTeams(draft).filter((team) => !team.isFirst);
+  return isByLevel(draft) && seconds.length === 1 ? seconds[0] : null;
+}
+
+// Les équipes qui n'ont aucune rencontre à jouer.
+function idleTeams(draft) {
+  const playing = new Set(draft.fixtures.filter(({ mode }) => mode !== "off").flatMap(({ a, b }) => [a, b]));
+  return draftTeams(draft).filter(({ id }) => !playing.has(id));
 }
 
 // --- Affichage ---
@@ -131,8 +195,17 @@ export function renderSetup(plateau) {
           label: "Nombre de terrains",
           action: "setTerrains",
           value: draft.terrains,
-          options: [[1, "1 terrain"], [2, "2 terrains"]],
+          options: TERRAINS.map((count) => [count, terrainCount(count)]),
         })}
+        <h2>Rencontres</h2>
+        ${segmented({
+          id: "pairing",
+          label: "Qui se rencontre",
+          action: "setPairing",
+          value: isByLevel(draft) ? "par-niveau" : "toutes",
+          options: PAIRINGS,
+        })}
+        ${renderPairing(draft)}
         <h2>Format</h2>
         ${segmented({
           id: "format",
@@ -141,10 +214,6 @@ export function renderSetup(plateau) {
           value: matchSec ? "match-sec" : "aller-retour",
           options: FORMATS,
         })}
-        <label class="check">
-          <input type="checkbox" id="same-club" data-action="toggleSameClub" ${draft.sameClub ? "checked" : ""} />
-          <span>Faire se rencontrer les équipes d’un même club</span>
-        </label>
         ${minutesField("half-minutes", draft.halfMinutes, matchSec)}
         <p class="duration" id="duration" role="status">${renderDuration(draft)}</p>
       </section>
@@ -160,6 +229,28 @@ export function renderSetup(plateau) {
         </button>
       </div>
     </form>`;
+}
+
+// Sous le choix des rencontres : l'option qui va avec, ou ce que « Par niveau » veut dire pour ces équipes.
+function renderPairing(draft) {
+  if (!isByLevel(draft)) {
+    return `
+        <label class="check">
+          <input type="checkbox" id="same-club" data-action="toggleSameClub" ${draft.sameClub ? "checked" : ""} />
+          <span>Faire se rencontrer les équipes d’un même club</span>
+        </label>`;
+  }
+  return `
+        <p class="hint">Les équipes 1 se rencontrent entre elles, les équipes 2 entre elles.</p>
+        <div class="lone-second" id="lone-second">${renderLoneSecond(draft)}</div>`;
+}
+
+function renderLoneSecond(draft) {
+  const second = loneSecond(draft);
+  if (!second) return "";
+  return `
+          <p role="status"><b>${esc(second.name)}</b> est la seule équipe 2 : par niveau, elle n’a aucune rencontre.</p>
+          <button type="button" class="text-button" id="all-teams" data-action="setPairing" data-value="toutes">Revenir à «\u00a0Toutes les équipes\u00a0»</button>`;
 }
 
 function renderClub(club, index) {
@@ -188,7 +279,7 @@ function renderClub(club, index) {
         data,
       })}
       ${index === 0 ? "" : renderPalette(club, index)}
-      ${index < MIN_CLUBS ? "" : `<button type="button" class="text-button" id="remove-club-${index}" data-action="removeClub" ${data}>Retirer ce club<span class="visually-hidden"> (${title})</span></button>`}
+      ${index === 0 || draft.clubs.length <= MIN_CLUBS ? "" : `<button type="button" class="text-button" id="remove-club-${index}" data-action="removeClub" ${data}>Retirer ce club<span class="visually-hidden"> (${title})</span></button>`}
     </section>`;
 }
 
@@ -216,32 +307,45 @@ function renderPalette(club, index) {
 
 const renderDuration = (config) => (config.halfMinutes ? durationText(buildProgram(config), config.halfMinutes) : "");
 
+const terrainCount = (count) => `${count} ${count > 1 ? "terrains" : "terrain"}`;
+
 function renderPreview({ terrains, fixtures, clubs, matchSec = isMatchSec(fixtures) }) {
   if (matchSec && fixtures.every(({ mode }) => mode === "off")) return `<h2>Ordre des rencontres</h2><p class="hint">Aucun match à jouer.</p>`;
   const plan = { terrains, fixtures, teams: buildTeams(validateClubs(clubs).clubs), matchSec };
   const program = buildProgram(plan);
   return `
     <h2>Ordre des rencontres</h2>
-    ${clubs.length > MIN_CLUBS ? renderRotationCount(program, matchSec) : ""}
+    ${renderRotationCount(program, matchSec)}
     ${renderProgram(program, plan, (fixture, pitch) => renderPreviewMatch(fixture, pitch, plan))}`;
 }
 
-// Avec plus de trois clubs, la journée peut devenir trop longue. En match sec, l'unique série peut durer
-// autant que les deux d'un aller-retour.
+// Avec beaucoup d'équipes, la journée peut devenir trop longue. En match sec, l'unique série peut durer autant que
+// les deux d'un aller-retour.
 function renderRotationCount(program, matchSec) {
   const most = matchSec ? 2 * MANY_ROTATIONS : MANY_ROTATIONS;
   const isLong = program.some(({ rotations }) => rotations.length > most);
   const advice = "C’est beaucoup : vous pouvez supprimer des rencontres dans « Ajuster les rencontres ».";
   return `
     <p class="rotation-count"><strong>${rotationCount(program, matchSec)}</strong></p>
-    ${isLong && app.draft ? `<p class="hint">${advice}</p>` : ""}`;
+    ${isLong && app.draft ? `<p class="hint">${advice}</p>` : ""}
+    ${app.draft ? renderReorder(app.draft, program) : ""}`;
+}
+
+// Un ordre choisi à la main, ou gardé d'un plateau enregistré, peut demander plus de rotations que nécessaire.
+function renderReorder(draft, program) {
+  const count = (series) => series.flatMap(({ rotations }) => rotations).length;
+  const saved = count(program) - count(buildProgram({ ...draft, fixtures: arrangeFor(draft)(draft.fixtures) }));
+  if (saved <= 0) return "";
+  return `
+    <p class="hint">Dans un autre ordre, ces rencontres demandent ${saved}\u00a0${saved > 1 ? "rotations" : "rotation"} de moins au total.</p>
+    <button type="button" class="text-button" id="reorder" data-action="reorderFixtures">Réordonner pour moins de rotations</button>`;
 }
 
 function renderPreviewMatch(fixture, pitch, { terrains, teams, matchSec }) {
   const [a, b] = teamsOf(fixture, teams);
   return `
     <div class="match">
-      ${terrains === 2 ? `<span class="match-pitch">Terrain ${pitch + 1}</span>` : ""}
+      ${terrains > 1 ? `<span class="match-pitch">Terrain ${pitch + 1}</span>` : ""}
       <div class="match-teams">${teamBar(a)}${teamBar(b)}</div>
       ${halfNote(fixture, matchSec)}
     </div>`;
@@ -256,7 +360,7 @@ function renderAdjust(draft) {
     <details class="adjust" ${draft.adjusting ? "open" : ""}>
       <summary id="adjust-summary">Ajuster les rencontres</summary>
       <p class="hint">${action} L’aperçu au-dessus se met à jour.</p>
-      ${draft.terrains === 2 ? `<p class="hint">Sur 2 terrains, l’appli rapproche les rencontres qui peuvent se jouer en même temps : une flèche peut donc ne rien changer à l’aperçu.</p>` : ""}
+      ${draft.terrains > 1 ? `<p class="hint">Sur ${terrainCount(draft.terrains)}, l’appli rapproche les rencontres qui peuvent se jouer en même temps : une flèche peut donc ne rien changer à l’aperçu.</p>` : ""}
       ${hasHalfMatch ? `<p class="hint">Au classement général : ${HALF_MATCH.charAt(0).toLowerCase()}${HALF_MATCH.slice(1)}</p>` : ""}
       <ol class="fixtures">${draft.fixtures.map((fixture) => renderFixture(fixture, draft, teams)).join("")}</ol>
       ${
@@ -291,6 +395,11 @@ function renderFixture(fixture, draft, teams) {
     </li>`;
 }
 
+function pairingText(config) {
+  if (isByLevel(config)) return ", rencontres par niveau";
+  return config.sameClub ? ", les équipes d’un même club se rencontrent" : "";
+}
+
 function renderSetupReadOnly({ config }) {
   const teams = buildTeams(config.clubs);
   return `
@@ -300,7 +409,7 @@ function renderSetupReadOnly({ config }) {
       <section class="block">
         <h2>Équipes</h2>
         <div class="team-list">${teams.map((team) => teamBar(team)).join("")}</div>
-        <p>${config.terrains === 2 ? "2 terrains" : "1 terrain"}${isMatchSec(config.fixtures) ? ", match sec (1 mi-temps)" : ""}${config.sameClub ? ", les équipes d’un même club se rencontrent" : ""}</p>
+        <p>${terrainCount(config.terrains)}${isMatchSec(config.fixtures) ? ", match sec (1 mi-temps)" : ""}${pairingText(config)}</p>
         <p class="duration">${renderDuration(config)}</p>
       </section>
       <section class="block">${renderPreview(config)}</section>
@@ -321,28 +430,113 @@ function segmented({ id, label, action, value, options, data = "" }) {
 // --- Modifications du brouillon ---
 
 // teamsChanged : les rencontres possibles changent ; les ajustements à la main sont gardés.
-// removed : place du club retiré, s'il y en a un.
-function updateDraft(changes, { teamsChanged = false, removed = null } = {}) {
+// lostText : ce qui est dit quand des ajustements disparaissent avec leurs rencontres.
+// removed : place du club retiré, s'il y en a un. newHalves : annoncer les demies proposées, que le plateau n'avait pas.
+function updateDraft(changes, { teamsChanged = false, removed = null, newHalves = false, lostText = LOST_ADJUSTMENTS } = {}) {
   const { draft } = app;
-  const before = teamsChanged && proposedFixtures(draft);
+  if (teamsChanged || changes.fixtures) delete draft.otherPairing;
+  const before = teamsChanged && initialProposal(draft);
   Object.assign(draft, { notice: "" }, changes);
   if (teamsChanged) {
     const [chosen, proposed] = [draft.fixtures, before].map((list) => (removed === null ? list : removeClubFrom(list, removed)));
-    const { fixtures, lost } = carryAdjustments(chosen, proposed, proposedFixtures(draft));
-    Object.assign(draft, { fixtures, notice: lost ? LOST_ADJUSTMENTS : "" });
+    const { fixtures, lost } = carryAdjustments(chosen, proposed, proposedFixtures(draft), { reordered: Boolean(draft.handOrder), moved: Boolean(draft.moved), arrange: arrangeFor(draft) });
+    const lengths = lengthNotices(draft, fixtures);
+    if (lengths.length === 0 && newHalves && !draft.matchSec && fixtures.some(isShort)) lengths.push(NEW_HALVES);
+    if (draft.twoHalves && removed !== null) draft.twoHalves = removeClubFrom(draft.twoHalves, removed);
+    Object.assign(draft, { fixtures, savedOrder: false, oldModes: false, notice: [lost && lostText, ...lengths].filter(Boolean).join(" ") });
   }
   if (draft.fixtures.some(({ mode }) => mode !== "off")) draft.matchSec = isMatchSec(draft.fixtures);
   redrawSetup();
 }
 
+const NEW_HALVES = "Un club à une équipe joue maintenant une seule mi-temps contre chaque équipe 2. « Ajuster les rencontres » permet de remettre « Complet ».";
+
+// Les matchs du plateau enregistré que la règle, et non l'organisateur, joue sur une autre durée depuis que les équipes
+// changent. Rien en match sec : tout y dure une mi-temps.
+function lengthNotices(draft, fixtures) {
+  if (!draft.startFixtures || draft.matchSec || isMatchSec(draft.startFixtures)) return [];
+  const key = (ids) => [...ids].sort().join("-");
+  const current = (id) => `c${draft.origins.indexOf(Number(id[1]))}${id.slice(2)}`;
+  const saved = new Map(draft.startFixtures.map((fixture) => [key([fixture.a, fixture.b].map(current)), fixtureChoice(fixture)]));
+  const proposed = new Map(proposedFixtures(draft).map(({ id, mode }) => [id, mode]));
+  const count = (from, to) =>
+    fixtures.filter((fixture) => fixtureChoice(fixture) === to && fixture.mode === proposed.get(fixture.id) && saved.get(key([fixture.a, fixture.b])) === from).length;
+  const matches = (n) => (n > 1 ? `${n}\u00a0matchs déjà prévus se jouent` : `${n}\u00a0match déjà prévu se joue`);
+  const [shorter, longer] = [count("full", "half"), count("half", "full")];
+  return [
+    shorter > 0 && `${matches(shorter)} maintenant en une seule mi-temps : un club à une équipe joue une seule mi-temps contre chaque équipe 2. « Ajuster les rencontres » permet de remettre « Complet ».`,
+    longer > 0 && `${matches(longer)} maintenant en « Complet », sur ${longer > 1 ? "leurs" : "ses"} deux mi-temps.`,
+  ].filter(Boolean);
+}
+
+// Une durée ou un nombre de terrains qui change : l'ordre proposé suit, un ordre à garder ne bouge pas.
+function rearrange(changes) {
+  const { draft } = app;
+  const next = { ...draft, ...changes };
+  updateDraft({ ...changes, fixtures: keepsOrder(draft) ? next.fixtures : arrangeFor(next)(next.fixtures) });
+}
+
+function setMode({ fixture, value }) {
+  const { draft } = app;
+  const proposed = proposedFixtures(draft).find(({ id }) => id === fixture);
+  const halfMode = proposed && fixtureChoice(proposed) === "half" ? proposed.mode : "half1";
+  rearrange({ fixtures: setFixtureChoice(draft.fixtures, fixture, value, halfMode) });
+}
+
+const NOT_MOVED = { handOrder: false, moved: false, beforeMoves: null };
+
+// Une rencontre déplacée est un choix, même si l'ordre obtenu est celui que l'appli propose pour d'autres réglages. Ce
+// n'en est plus un si l'on retrouve l'ordre d'avant, ou l'ordre proposé pour ceux-ci.
+function moveMatch({ fixture, value }) {
+  const { draft } = app;
+  const beforeMoves = draft.beforeMoves ?? { fixtures: draft.fixtures, handOrder: draft.handOrder };
+  const fixtures = moveFixture(draft.fixtures, fixture, Number(value));
+  const isProposed = [proposedFixtures(draft), arrangeFor(draft)(fixtures)].some((list) => sameOrder(fixtures, list));
+  if (isProposed) updateDraft({ fixtures, ...NOT_MOVED });
+  else if (sameOrder(fixtures, beforeMoves.fixtures)) updateDraft({ fixtures, ...NOT_MOVED, handOrder: beforeMoves.handOrder });
+  else updateDraft({ fixtures, handOrder: true, moved: true, beforeMoves });
+}
+
 const LOST_FULL = "Toute rencontre que vous aviez passée en « Complet » se joue maintenant en match sec, comme les autres.";
+const FORGOTTEN_LENGTHS = "Les durées choisies à la main ne reviennent avec « Aller-retour » que si vous n’enregistrez pas le plateau en match sec entre-temps.";
 
 function setFormat({ value }) {
   const { draft } = app;
   const matchSec = value === "match-sec";
   if (matchSec === draft.matchSec) return;
-  const { fixtures, lost } = switchFormat(draft.fixtures, proposedFixtures(draft), proposedFixtures(draft, matchSec));
-  updateDraft({ fixtures, matchSec, notice: lost ? LOST_FULL : "" });
+  const proposed = new Map(initialProposal(draft).map(({ id, mode }) => [id, mode]));
+  const twoHalves = matchSec && draft.fixtures.filter(({ mode }) => mode !== "off").map(({ id, mode }) => ({ id, mode, chosen: mode !== proposed.get(id) }));
+  const options = { reordered: keepsOrder(draft), arrange: arrangeFor(draft), remembered: draft.twoHalves || [] };
+  const { fixtures, lost } = switchFormat(draft.fixtures, initialProposal(draft), initialProposal(draft, matchSec), options);
+  // Un plateau enregistré sans demies en reçoit : on le dit.
+  const isNewRule = draft.startClubs && !draft.hadShorts && !matchSec && fixtures.some(isShort);
+  const isForgotten = twoHalves && twoHalves.some(({ chosen }) => chosen);
+  updateDraft({ fixtures, matchSec, twoHalves, notice: [lost && LOST_FULL, isForgotten && FORGOTTEN_LENGTHS, isNewRule && NEW_HALVES].filter(Boolean).join(" ") });
+}
+
+const SET_ASIDE = "Vos ajustements sur les rencontres retirées ne comptent plus. Pour les retrouver, revenez à « Toutes les équipes » avant d’enregistrer ou de changer autre chose.";
+
+// Un plateau par niveau modifié depuis une version de l'appli qui ne connaît pas ce choix redevient « Toutes les équipes »,
+// sans ses rencontres entre niveaux. Personne ne les a retirées à la main : l'appli garde toujours une rencontre supprimée.
+function hasLostItsLevels(draft) {
+  const across = draft.fixtures.filter(isAcrossLevels);
+  return across.every(({ mode }) => mode === "off") && across.length < proposedFixtures(draft).filter(isAcrossLevels).length;
+}
+
+// Revenir aussitôt au choix précédent rend les rencontres telles qu'elles étaient, ajustements compris.
+function setPairing({ value }) {
+  const { draft } = app;
+  const levels = value === "par-niveau";
+  if (levels === isByLevel(draft)) return;
+  // Le bouton « Revenir à « Toutes les équipes » » disparaît : le focus et la place à l'écran passent à ce choix.
+  document.getElementById(`pairing-${value}`).focus({ preventScroll: true });
+  const { fixtures, matchSec, savedOrder, oldModes, handOrder, moved, beforeMoves, otherPairing } = draft;
+  if (otherPairing) updateDraft({ levels, ...otherPairing });
+  else {
+    if (levels && hasLostItsLevels(draft)) draft.fixtures = fixtures.filter((fixture) => !isAcrossLevels(fixture));
+    updateDraft({ levels }, { teamsChanged: true, newHalves: draft.startClubs && !draft.hadShorts, lostText: SET_ASIDE });
+  }
+  draft.otherPairing = { fixtures, matchSec, savedOrder, oldModes, handOrder, moved, beforeMoves };
 }
 
 const updateClub = (index, changes, options) =>
@@ -362,10 +556,9 @@ function addClub() {
 
 function removeClub(removed) {
   const { clubs, origins } = app.draft;
-  const isKept = (_, index) => index !== removed;
   // Un club resté sans nom prend celui de sa nouvelle place.
   const renamed = clubs.map((club, index) => (index > removed && club.name === `Club ${index + 1}` ? { ...club, name: "" } : club));
-  updateDraft({ clubs: renamed.filter(isKept), origins: origins.filter(isKept) }, { teamsChanged: true, removed });
+  updateDraft({ clubs: withoutClub(renamed, removed), origins: origins.filter((_, index) => index !== removed) }, { teamsChanged: true, removed });
   ignoreTaps(TAP_GUARD, "screen");
   const add = document.getElementById("add-club");
   add.scrollIntoView({ block: "center" });
@@ -389,6 +582,7 @@ export function onNameInput(input) {
   draft.clubs[Number(input.dataset.club)].name = input.value;
   screen.querySelector("#preview").innerHTML = renderPreview(draft);
   screen.querySelector("#adjust").innerHTML = renderAdjust(draft);
+  if (isByLevel(draft)) screen.querySelector("#lone-second").innerHTML = renderLoneSecond(draft);
   screen.querySelector("#setup-error").textContent = setupError(draft);
   const duplicate = duplicateIndex(validateClubs(draft.clubs).clubs);
   for (const field of screen.querySelectorAll("#setup input[type=text]")) {
@@ -412,12 +606,13 @@ export const SETUP_ACTIONS = {
   removeClub: ({ club }) => removeClub(Number(club)),
   setColor: ({ club, value }) => updateClub(Number(club), { color: value }),
   setFormat,
-  setTerrains: ({ value }) => updateDraft({ terrains: Number(value) }),
+  setPairing,
+  setTerrains: ({ value }) => rearrange({ terrains: Number(value) }),
   toggleSameClub: () => updateDraft({ sameClub: !app.draft.sameClub }, { teamsChanged: true }),
-  setMode: ({ fixture, value }) => updateDraft({ fixtures: setFixtureChoice(app.draft.fixtures, fixture, value) }),
-  moveFixture: ({ fixture, value }) =>
-    updateDraft({ fixtures: moveFixture(app.draft.fixtures, fixture, Number(value)) }),
-  resetFixtures: () => updateDraft({ fixtures: proposedFixtures(app.draft) }),
+  setMode,
+  moveFixture: moveMatch,
+  reorderFixtures: () => updateDraft({ fixtures: arrangeFor(app.draft)(app.draft.fixtures), savedOrder: false, ...NOT_MOVED }),
+  resetFixtures: () => updateDraft({ fixtures: proposedFixtures(app.draft), savedOrder: false, oldModes: false, ...NOT_MOVED }),
 };
 
 // --- Enregistrement ---
@@ -442,7 +637,10 @@ export async function submitSetup(form) {
     form.querySelector("#setup-error").textContent = CLUBS_CHANGED;
     return;
   }
-  if (plateau && Object.keys(plateau.scores).length > 0 && !(await confirmChange(plateau, config))) return;
+  const idle = idleTeams(draft);
+  const hasScores = plateau && Object.keys(plateau.scores).length > 0;
+  if (hasScores && !(await confirmChange(plateau, config, idle))) return;
+  if (!hasScores && idle.length > 0 && !(await confirmIdle(draft, idle))) return;
 
   const button = form.querySelector("[type=submit]");
   button.disabled = true;
@@ -466,9 +664,23 @@ export async function submitSetup(form) {
   }
 }
 
+function idleText(idle) {
+  const names = idle.map(({ name }) => `<b>${esc(name)}</b>`).join(", ").replace(/, (?!.*, )/, " et ");
+  return `<p>${names} ${idle.length > 1 ? "n’ont" : "n’a"} aucune rencontre à jouer.</p>`;
+}
+
+// Personne ne doit découvrir au bord du terrain qu'une équipe ne joue pas.
+const confirmIdle = (draft, idle) =>
+  confirmDialog({
+    title: idle.length > 1 ? "Des équipes ne jouent pas" : "Une équipe ne joue pas",
+    body: `${idleText(idle)}<p>${loneSecond(draft) ? "Pour en donner à l’équipe 2, touchez «\u00a0Annuler\u00a0», puis choisissez «\u00a0Toutes les équipes\u00a0»." : "Les rencontres se rétablissent dans «\u00a0Ajuster les rencontres\u00a0»."}</p>`,
+    confirm: draft.startClubs ? "Enregistrer quand même" : "Lancer quand même",
+  });
+
 // Ce que deviennent les scores déjà saisis, dit avant d'enregistrer : le format s'il change, les matchs à ressaisir,
-// ceux qui attendent une mi-temps, puis ce qui est effacé ou gardé.
-function confirmChange(plateau, config) {
+// ceux qui attendent une mi-temps, les rencontres entre niveaux retirées ou rétablies, puis ce qui est effacé ou gardé.
+// idle : les équipes qui n'ont plus aucune rencontre.
+function confirmChange(plateau, config, idle) {
   const teams = buildTeams(plateau.config.clubs);
   const teamName = (id) => esc(teams.find((team) => team.id === id)?.name ?? id);
   const matchName = (fixtureId) => fixtureId.split("-").map(teamName).join(" – ");
@@ -477,7 +689,13 @@ function confirmChange(plateau, config) {
   const renumber = teamRenumbering(plateau, config);
   const after = applyConfig(plateau, config);
   const [wasSec, isSec] = [plateau, after].map(({ config: { fixtures } }) => isMatchSec(fixtures));
-  const { replay, swapped, hidden, returned, unfinished } = scoreChanges(plateau, after, renumber);
+  const { swapped, ...changes } = scoreChanges(plateau, after, renumber);
+  const { withdrawn, restored, ...reinstated } = levelChanges(plateau, after, renumber);
+  const lengths = wasSec || isSec ? [] : lengthChanges(plateau, after, renumber);
+  const replay = [...changes.replay, ...reinstated.replay];
+  const hidden = changes.hidden + reinstated.hidden;
+  const returned = changes.returned - lengths.flatMap(({ back }) => back).length;
+  const unfinished = changes.unfinished - lengths.filter(({ isWaiting }) => isWaiting).length;
   const lost = lostHalves(plateau, after, renumber).map(
     ({ fixtureId, half, ...tries }) =>
       `<li>${matchName(fixtureId)} <span>${wasSec ? "" : `${half === "h1" ? "1re" : "2e"} mi-temps, `}score ${score(tries)}</span></li>`,
@@ -505,6 +723,16 @@ function confirmChange(plateau, config) {
     const items = replay.map(({ fixtureId, ...tries }) => `<li>${matchName(fixtureId)} : score à ressaisir <span>${score(tries)}, saisi dans une mi-temps qui ne se joue plus</span></li>`);
     parts.push(list(items));
   }
+  if (lengths.length > 0) {
+    const consequence = ({ dropped, back, isWaiting }) =>
+      [
+        ...dropped.map((tries) => `le score ${score(tries)} ne compte plus`),
+        ...back.map((tries) => `le score ${score(tries)} compte de nouveau`),
+        isWaiting && "comptera au classement une fois ses deux mi-temps validées",
+      ].filter(Boolean).join(", ");
+    const items = lengths.map((change) => `<li>${matchName(change.fixtureId)} : ${change.isShorter ? "une seule" : "deux"} <b class="nowrap">mi-temps</b> <span>${consequence(change)}</span></li>`);
+    parts.push(`<p>${lengths.length > 1 ? "Ces matchs changent" : "Ce match change"} de durée :</p>${list(items)}`);
+  }
   if (returned > 0) {
     parts.push(`<p>${returned}\u00a0${returned > 1 ? "scores de mi-temps déjà enregistrés reviennent" : "score de mi-temps déjà enregistré revient"}.</p>`);
   }
@@ -515,8 +743,17 @@ function confirmChange(plateau, config) {
         : "<p>1\u00a0match terminé ne comptera de nouveau au classement qu’une fois ses deux mi-temps validées.</p>",
     );
   }
+  if (withdrawn.length > 0) {
+    const [verb, comeback] = withdrawn.length > 1 ? ["Ces scores ne comptent plus", "ils reviendront"] : ["Ce score ne compte plus", "il reviendra"];
+    const items = withdrawn.map(({ fixtureId, halves }) => `<li>${matchName(fixtureId)} <span>${halves.map(score).join(", ")}</span></li>`);
+    parts.push(`<p>Les rencontres entre équipe 1 et équipe 2 sont retirées. ${verb}, sans être ${withdrawn.length > 1 ? "effacés" : "effacé"} : ${comeback} si vous rétablissez «\u00a0Toutes les équipes\u00a0».</p>${list(items)}`);
+  }
+  if (restored.length > 0) {
+    parts.push(`<p>Les rencontres entre équipe 1 et équipe 2 reviennent : ${restored.length > 1 ? `${restored.length}\u00a0matchs retrouvent leur score déjà saisi` : "1\u00a0match retrouve son score déjà saisi"}.</p>`);
+  }
   if (lost.length > 0) parts.push(`<p>Avec vos changements, ${lost.length > 1 ? "ces scores seront effacés" : "ce score sera effacé"} :</p>${list(lost)}`);
-  parts.push(`<p>${keptText(hidden, wasSec !== isSec, lost.length > 0)}</p>`);
+  parts.push(`<p>${keptText({ hidden, isNewFormat: wasSec !== isSec, hasLost: lost.length > 0, hasWithdrawn: withdrawn.length > 0 })}</p>`);
+  if (idle.length > 0) parts.push(idleText(idle));
   return confirmDialog({
     title: "Modifier la mise en place ?",
     body: parts.join(""),
@@ -525,12 +762,13 @@ function confirmChange(plateau, config) {
   });
 }
 
-// Une seule phrase pour ce qui est gardé. hidden : nombre de scores gardés sans compter (voir scoreChanges).
-function keptText(hidden, isNewFormat, hasLost) {
+// Une seule phrase pour ce qui est gardé. hidden : nombre de scores gardés sans compter (voir scoreChanges), en plus de
+// ceux des rencontres entre niveaux retirées (hasWithdrawn), déjà nommés.
+function keptText({ hidden, isNewFormat, hasLost, hasWithdrawn }) {
   if (hidden === 0) {
-    return `${hasLost ? "Les autres scores" : "Les scores déjà saisis"} sont conservés. Ceux d’une rencontre « Supprimée » reviennent si vous la rétablissez.`;
+    return `${hasLost || hasWithdrawn ? "Les autres scores" : "Les scores déjà saisis"} sont conservés. Ceux d’une rencontre « Supprimée » reviennent si vous la rétablissez.`;
   }
   const many = hidden > 1;
   const back = isNewFormat ? "si vous reprenez le format précédent" : `si vous rétablissez ${many ? "leurs mi-temps" : "sa mi-temps"}`;
-  return `${hasLost ? "Rien d’autre n’est effacé" : "Rien n’est effacé"} : ${hidden}\u00a0${many ? "scores ne comptent plus mais restent enregistrés, et reviendront" : "score ne compte plus mais reste enregistré, et reviendra"} ${back}.`;
+  return `${hasLost ? "Rien d’autre n’est effacé" : "Rien n’est effacé"} : ${hidden}\u00a0${hasWithdrawn ? `${many ? "autres" : "autre"} ` : ""}${many ? "scores ne comptent plus mais restent enregistrés, et reviendront" : "score ne compte plus mais reste enregistré, et reviendra"} ${back}.`;
 }

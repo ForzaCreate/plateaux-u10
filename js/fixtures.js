@@ -1,5 +1,9 @@
 // Équipes, rencontres et séries d'un plateau (fonctions pures).
 
+import { arrange, shortHash } from "./ordering.js";
+import { PAST_ORDERS } from "./past-orders.js";
+import { isMatchSec } from "./standings.js";
+
 export const NOISY_COLORS = { t1: "#0072cf", t2: "#15803d" };
 
 // Couleurs proposées aux autres clubs.
@@ -60,85 +64,100 @@ export function buildTeams(clubs) {
   });
 }
 
-// Rang dans l'ordre de jeu.
-function rank({ x, y, mode }) {
-  if (mode !== "full") return 4;
+// Les équipes rangées sans tenir compte du rang de saisie des clubs : les clubs à deux équipes passent avant les
+// clubs à une équipe ; entre clubs de même taille, l'ordre de saisie compte.
+function sortTeams(teams) {
+  const clubs = [...new Set(teams.map((team) => team.club))];
+  const size = (club) => teams.filter((team) => team.club === club).length;
+  const place = (club) => clubs.indexOf(club) + (size(club) === 1 ? clubs.length : 0);
+  return [...teams].sort((p, q) => place(p.club) - place(q.club) || p.num - q.num);
+}
+
+// Rang d'une rencontre dans l'ordre de départ :
+//   0. entre équipes 1 ;
+//   1. entre équipes 2 ;
+//   2. équipe 1 contre équipe 2 ;
+//   3. entre équipes d'un même club, si l'exception est cochée ;
+//   4. celles d'une seule mi-temps.
+function rank({ x, y, isHalf }) {
+  if (isHalf) return 4;
   if (x.club === y.club) return 3;
   if (x.isFirst && y.isFirst) return 0;
   return x.isFirst || y.isFirst ? 2 : 1;
 }
 
-// Ordre proposé, le même quel que soit le rang de saisie des clubs. Les clubs à deux équipes
-// passent avant les clubs à une équipe ; entre clubs de même taille, l'ordre de saisie compte.
-// Les rencontres suivent alors ces rangs (voir rank) :
-//   0. entre équipes 1 ;
-//   1. entre équipes 2 ;
-//   2. équipe 1 contre équipe 2 ;
-//   3. entre équipes d'un même club, si l'exception est cochée ;
-//   4. celles d'une seule mi-temps, contre les équipes 2 : chacune termine sa série.
-// À 4 ou 5 clubs, aucune demie : le rang 4 reste vide, et l'ordre à rang égal évite qu'une équipe
-// joue deux fois de suite (voir spreadOut).
-// matchSec : les mêmes rencontres dans le même ordre, chacune d'une seule période.
-export function generateFixtures(teams, { sameClub, matchSec = false }) {
-  const size = (club) => teams.filter((t) => t.club === club).length;
-  const clubIndexes = [...new Set(teams.map((t) => t.club))];
-  const singles = clubIndexes.filter((c) => size(c) === 1);
-  const doubles = clubIndexes.filter((c) => size(c) === 2);
-
-  const clubOrder = [...doubles, ...singles];
-  const place = (team) => clubOrder.indexOf(team.club);
-  const ordered = [...teams].sort((p, q) => place(p) - place(q) || p.num - q.num);
-
-  // Une équipe seule face à deux clubs à deux équipes : une mi-temps contre chaque équipe 2.
-  const halfModes = new Map();
-  if (singles.length === 1 && doubles.length === 2) {
-    halfModes.set(`c${doubles[0]}t2`, "half1");
-    halfModes.set(`c${doubles[1]}t2`, "half2");
-  }
-
-  // x, y : paire rangée dans cet ordre, puis par numéro d'équipe.
-  const pairs = [];
-  ordered.forEach((x, i) => {
-    for (const y of ordered.slice(i + 1)) {
-      if (x.club === y.club && !sameClub) continue;
-      const hasSingle = size(x.club) === 1 || size(y.club) === 1;
-      const mode = (hasSingle && (halfModes.get(x.id) || halfModes.get(y.id))) || "full";
-      pairs.push({ x, y, mode });
-    }
+// Les rencontres rangées par rang : l'ordre d'où part la recherche. Pour 2 + 2 + 1, c'est celui donné par
+// l'organisateur.
+export function sortByRank(fixtures, teams) {
+  const matchSec = isMatchSec(fixtures);
+  const sorted = sortTeams(teams);
+  const clubs = [...new Set(sorted.map((team) => team.club))];
+  const place = ({ club }) => clubs.indexOf(club);
+  const pairs = fixtures.map((fixture) => {
+    const [x, y] = sorted.filter(({ id }) => id === fixture.a || id === fixture.b);
+    const pair = { x, y, isHalf: fixture.mode.startsWith("half") && !matchSec };
+    return { fixture, criteria: [rank(pair), place(x), place(y), y.num, x.num] };
   });
-
-  // À rang égal : ordre des clubs, puis numéro de l'équipe du second club.
-  pairs.sort(
-    (p, q) => rank(p) - rank(q) || place(p.x) - place(q.x) || place(p.y) - place(q.y) || p.y.num - q.y.num,
-  );
-
-  const played = clubIndexes.length > 3 ? spreadOut(pairs) : pairs;
-  return played.map(({ x, y, mode }) => {
-    // L'équipe unique d'un club est toujours « a ».
-    const swap = size(y.club) === 1 && size(x.club) !== 1;
-    const [a, b] = swap ? [y.id, x.id] : [x.id, y.id];
-    return { id: `${a}-${b}`, a, b, mode: matchSec ? "half1" : mode };
+  pairs.sort((p, q) => {
+    const index = p.criteria.findIndex((value, i) => value !== q.criteria[i]);
+    return index === -1 ? 0 : p.criteria[index] - q.criteria[index];
   });
+  return pairs.map(({ fixture }) => fixture);
 }
 
-const haveCommonTeam = (p, q) => [p.x, p.y].some((team) => team === q.x || team === q.y);
+// Ordre proposé pour ces rencontres, telles qu'elles sont (durée, supprimées ou non) : voir ordering.js. Il ne dépend
+// ni de leur ordre actuel, ni du rang de saisie des clubs.
+export const orderFixtures = (fixtures, teams, terrains) => arrange(sortByRank(fixtures, teams), terrains);
 
-// Réordonne les rencontres de même rang pour qu'une équipe joue le moins possible deux fois de suite.
-// Parmi celles qui conviennent, la plus difficile à placer passe d'abord : celle qui a le moins de
-// rencontres sans équipe commune parmi celles qui restent.
-function spreadOut(pairs) {
-  const pending = [...pairs];
-  const ordered = [];
-  while (pending.length > 0) {
-    const sameRank = pending.filter((pair) => rank(pair) === rank(pending[0]));
-    const previous = ordered.at(-1);
-    const repeats = (pair) => (previous && haveCommonTeam(previous, pair) ? 1 : 0);
-    const companions = (pair) => sameRank.filter((other) => !haveCommonTeam(pair, other)).length;
-    const [next] = sameRank.sort((p, q) => repeats(p) - repeats(q) || companions(p) - companions(q));
-    ordered.push(next);
-    pending.splice(pending.indexOf(next), 1);
-  }
-  return ordered;
+// Empreinte de l'ordre des rencontres : qui rencontre qui, l'un après l'autre, sans tenir compte des durées, des
+// suppressions, ni du rang de saisie des clubs.
+export function orderFingerprint(fixtures, teams) {
+  const sorted = sortTeams(teams).map(({ id }) => id);
+  return shortHash(fixtures.map(({ a, b }) => [sorted.indexOf(a), sorted.indexOf(b)].sort().join("")).join(" "));
+}
+
+// Vrai si une version précédente de l'appli proposait cet ordre : il n'a pas été choisi à la main.
+export const isPastOrder = (fixtures, teams) => PAST_ORDERS.has(orderFingerprint(fixtures, teams));
+
+// Les rencontres proposées, dans l'ordre proposé (voir orderFixtures).
+export const generateFixtures = (teams, { terrains = 2, ...pairing }) => orderFixtures(pairFixtures(teams, pairing), teams, terrains);
+
+// Vrai pour un plateau « par niveau » : les équipes 1 se rencontrent entre elles, les équipes 2 entre elles. Seul
+// endroit qui en décide ; config : la mise en place, ou son brouillon. Champ absent : « Toutes les équipes ».
+export const isByLevel = ({ levels }) => levels === true;
+
+// Vrai si la rencontre oppose une équipe 1 à une équipe 2 (même club compris).
+export const isAcrossLevels = ({ a, b }) => a.slice(-2) !== b.slice(-2);
+
+// Qui rencontre qui, et pendant combien de temps, sans ordre particulier. Une nouvelle façon d'apparier les équipes
+// s'ajoute ici et dans DIMENSIONS (tools/orders.mjs).
+// matchSec : les mêmes rencontres, chacune d'une seule période. levels : par niveau (voir isByLevel) ; sameClub ne
+// compte alors pas, et aucune rencontre n'est réduite à une mi-temps.
+export function pairFixtures(teams, { sameClub, matchSec = false, levels }) {
+  const sorted = sortTeams(teams);
+  const size = (club) => teams.filter((team) => team.club === club).length;
+  const clubs = [...new Set(sorted.map((team) => team.club))];
+  const singles = clubs.filter((club) => size(club) === 1);
+  const doubles = clubs.filter((club) => size(club) === 2);
+
+  // À partir de trois clubs, l'équipe seule d'un club joue une seule mi-temps contre chaque équipe 2. Les deux séries
+  // alternent, d'une équipe 2 à la suivante comme d'un club à une équipe au suivant : chacune y a autant de demies.
+  const halfMode = (single, second) => ((singles.indexOf(single.club) + doubles.indexOf(second.club)) % 2 === 0 ? "half1" : "half2");
+  const canMeet = isByLevel({ levels }) ? (x, y) => x.num === y.num : (x, y) => sameClub || x.club !== y.club;
+  const isShort = (x, y) => clubs.length > 2 && x.num === 2 && size(y.club) === 1;
+
+  return sorted.flatMap((x, index) =>
+    sorted
+      .slice(index + 1)
+      .filter((y) => canMeet(x, y))
+      .map((y) => {
+        // L'équipe unique d'un club est toujours « a ».
+        const isSingle = size(y.club) === 1;
+        const [a, b] = isSingle && size(x.club) !== 1 ? [y.id, x.id] : [x.id, y.id];
+        const mode = matchSec ? "half1" : isShort(x, y) ? halfMode(y, x) : "full";
+        return { id: `${a}-${b}`, a, b, mode };
+      }),
+  );
 }
 
 export function buildSeries(fixtures) {
@@ -148,7 +167,7 @@ export function buildSeries(fixtures) {
   return { serie1: serie("half1"), serie2: serie("half2") };
 }
 
-// Répartit une série en rotations, sans équipe jouant deux fois en même temps.
+// Répartit une série en rotations d'une rencontre par terrain au plus, sans équipe jouant deux fois en même temps.
 export function scheduleRotations(serie, fixtures, terrains) {
   const byId = new Map(fixtures.map((f) => [f.id, f]));
   const disjoint = (p, q) => ![q.a, q.b].includes(p.a) && ![q.a, q.b].includes(p.b);
@@ -156,10 +175,10 @@ export function scheduleRotations(serie, fixtures, terrains) {
   const rotations = [];
   while (pending.length > 0) {
     const rotation = [pending.shift()];
-    if (terrains === 2) {
-      const first = byId.get(rotation[0]);
-      const next = pending.findIndex((id) => disjoint(first, byId.get(id)));
-      if (next !== -1) rotation.push(...pending.splice(next, 1));
+    while (rotation.length < terrains) {
+      const next = pending.findIndex((id) => rotation.every((other) => disjoint(byId.get(other), byId.get(id))));
+      if (next === -1) break;
+      rotation.push(...pending.splice(next, 1));
     }
     rotations.push(rotation);
   }

@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SIZES, answer, assertFits, launchBrowser, pause, serveApp, shot, until } from "./browser.mjs";
+import { buildTeams, sortByRank } from "../../js/fixtures.js";
 import { createFakeFirebase, setNetwork } from "./fake-firebase.mjs";
 
 let browser;
@@ -197,7 +198,7 @@ async function openSavedPlateau(page, { teams, names = ["Neuilly", "Champs"], te
   await page.evaluate(
     async (options) => {
       const { newPlateau } = await import("/plateaux/js/state.js");
-      const { buildTeams, generateFixtures } = await import("/plateaux/js/fixtures.js");
+      const { buildTeams, pairFixtures, sortByRank } = await import("/plateaux/js/fixtures.js");
       const clubs = ["Noisy-le-Grand", ...options.names].map((name, index) => ({
         name,
         teams: options.teams[index],
@@ -205,7 +206,9 @@ async function openSavedPlateau(page, { teams, names = ["Neuilly", "Champs"], te
       }));
       const createdAt = new Date(2026, 11, 24, 9, 5).getTime();
       const { terrains, sameClub, matchSec } = options;
-      const fixtures = generateFixtures(buildTeams(clubs), { sameClub, matchSec });
+      // Dans l'ordre de départ : ces tests ne dépendent pas de l'ordre proposé (js/orders.js).
+      const squad = buildTeams(clubs);
+      const fixtures = sortByRank(pairFixtures(squad, { sameClub, matchSec }), squad);
       const plateau = newPlateau({ clubs, terrains, sameClub, fixtures }, options.owner, "p1", createdAt);
       plateau.config.fixtures.forEach(({ id, mode }, index) => {
         const half = (a, b, done = true) => ({ a, b, done, by: "Paul", at: 1, uid: "u-paul", doneBy: "Paul" });
@@ -432,11 +435,12 @@ async function fillFourClubs(page) {
 }
 const setupClubs = (page) => page.locator(".club input[type=text]").evaluateAll((inputs) => inputs.map((input) => input.value));
 
-test("trois clubs par défaut : « Ajouter un club » est la seule nouveauté de l'écran", async () => {
+test("trois clubs par défaut : on peut en ajouter un, ou en retirer un", async () => {
   const page = await newPhone({ viewport: SIZES[0] });
   await fillSetup(page);
   assert.equal(await page.locator(".club").count(), 3);
-  assert.equal(await page.locator("[data-action=removeClub], .rotation-count").count(), 0);
+  assert.equal(await page.locator("[data-action=removeClub]").count(), 2, "tous sauf Noisy-le-Grand");
+  assert.equal(await page.innerText(".rotation-count"), "4 rotations par série");
   const jerseys = await page.locator(".club").evaluateAll((clubs) =>
     clubs.map((club) => [...club.querySelectorAll(".jersey")].map((jersey) => jersey.textContent.trim())),
   );
@@ -467,7 +471,10 @@ test("ajouter et retirer des clubs : couleurs libres, focus, noms, ajustements g
   const colors = await page.locator(".swatch[aria-pressed=true]").evaluateAll((all) => all.map((swatch) => swatch.dataset.value));
   assert.equal(new Set(colors).size, 4);
   assert.equal(await page.getAttribute("#mode-c0t1-c1t1-off", "aria-pressed"), "true");
+  assert.doesNotMatch(await page.innerText("#preview"), /C’est beaucoup/);
+  await page.click("#terrains-1");
   assert.match(await page.innerText("#preview"), /\d+ rotations par série\s+C’est beaucoup/);
+  await page.click("#terrains-2");
 
   // Club 5 ajusté à la main, puis club 4 retiré : l'ajustement suit le club 5.
   await page.fill("#name-4", "Meaux");
@@ -490,14 +497,14 @@ for (const viewport of SIZES) {
   test(`parcours complet à 4 clubs, 2+1+2+1 sur 2 terrains, ${size}`, async () => {
     const page = await newPhone({ viewport, permissions: ["clipboard-read", "clipboard-write"] });
     await fillFourClubs(page);
-    assert.equal(await page.innerText(".rotation-count"), "7 rotations par série");
+    assert.equal(await page.innerText(".rotation-count"), "6 rotations par série");
     assert.doesNotMatch(await page.innerText("#preview"), /C’est beaucoup/);
     await assertFits(page);
     await shot(page, `mise-en-place-4-clubs-${size}`, true);
     await launchPlateau(page, "Camille");
     await assertFits(page);
     assert.match(await page.innerText(".plateau-title"), /Noisy-le-Grand, Neuilly, Champs, Torcy$/i);
-    assert.equal(await page.locator(".match-link").count(), 26);
+    assert.equal(await page.locator(".match-link").count(), 22); // 9 matchs complets, 4 demies
 
     await enterScore(page, "c0t1-c2t1-h1", 2, 1);
     await enterScore(page, "c0t1-c2t1-h2", 1, 1);
@@ -1423,6 +1430,10 @@ async function validatedByPaul(options) {
   const [camille, paul] = [await firebase.phone("camille", options), await firebase.phone("paul", options)];
   await createPlateau(camille.page);
   const id = idOf(camille.page);
+  // Le plateau reprend l'ordre de départ : ces tests ne dépendent pas de l'ordre proposé (js/orders.js).
+  const { clubs, fixtures } = firebase.get(`plateaux/${id}/config`);
+  firebase.write(`plateaux/${id}/config/fixtures`, sortByRank(fixtures, buildTeams(clubs)));
+  await camille.page.waitForSelector(`.rotation.is-current ${CARD}`);
   await join(paul.page, id, "Paul");
   const first = (await currentIds(paul.page)).map((match) => match.replace("match-", ""));
   assert.ok(first.includes(`${CORRECTED}-h1`));
@@ -2287,7 +2298,7 @@ for (const viewport of SIZES) {
     await openSavedPlateau(page, { teams: [2, 2, 1], finished: true, matchSec: true });
     await assertFits(page);
     assert.doesNotMatch(await mainText(page), HALF_WORDS);
-    assert.match(await page.locator(".sheet .visually-hidden").first().innerText(), /^Match 1, terminé : Noisy-le-Grand 1, 0 essai ; Neuilly 1, 0 essai\.$/);
+    assert.match(await page.locator(".sheet .visually-hidden").first().innerText(), /^Match 1, terminé : [^,]+, 0 essai ; [^,]+, 0 essai\.$/);
     await shot(page, `resultats-match-sec-${size}`, true);
     await tab(page, "classement");
     await page.waitForSelector(".standings");
@@ -2358,7 +2369,7 @@ test("changer de format avec des scores : la confirmation dit ce qui est gardé 
     ["le score du match devient celui de la 1re mi-temps.", "2 scores de mi-temps déjà enregistrés reviennent.", "1 match terminé ne comptera de nouveau au classement qu’une fois ses deux mi-temps validées."],
     /ressaisir/,
   );
-  assert.match(await mainText(page), /4 mi-temps validées sur 26/, "les 2es mi-temps sont revenues");
+  assert.match(await mainText(page), /4 mi-temps validées sur 22/, "les 2es mi-temps sont revenues");
 });
 
 // Ouvre la mise en place du plateau de la page, la change, et rend le texte de la confirmation.
@@ -2432,10 +2443,10 @@ for (const [name, tries] of [["10,5 points", 3], ["plus de cent essais", 60]]) {
       const first = "c0t1";
       for (const fixture of plateau.config.fixtures) {
         if ([fixture.a, fixture.b].includes(first) && [fixture.a, fixture.b].includes("c1t2")) fixture.mode = "half1";
-        const half = plateau.scores[fixture.id].h1;
+        const [half] = Object.values(plateau.scores[fixture.id]);
         const beaten = [fixture.a, fixture.b].includes(first) ? Math.floor(count / 4) : count - 1; // une différence à trois chiffres aussi
         const score = { ...half, a: fixture.b === first ? beaten : count, b: fixture.b === first ? count : beaten };
-        plateau.scores[fixture.id] = { h1: score, ...(fixture.mode === "full" && { h2: score }) };
+        plateau.scores[fixture.id] = { ...(fixture.mode !== "half2" && { h1: score }), ...(fixture.mode !== "half1" && { h2: score }) };
       }
       localStorage.setItem("plateau:p1", JSON.stringify(plateau));
     }, tries);

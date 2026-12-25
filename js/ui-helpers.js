@@ -1,7 +1,7 @@
 // Outils d'affichage (fonctions pures, sans accès à la page).
 
-import { buildSeries, buildTeams, luminance, scheduleRotations } from "./fixtures.js";
-import { COMPARE, REQUIRED_HALVES, computeStandings, countsForFirsts, isMatchSec, matchResult } from "./standings.js";
+import { buildSeries, buildTeams, isAcrossLevels, isByLevel, luminance, scheduleRotations } from "./fixtures.js";
+import { COMPARE, REQUIRED_HALVES, computeStandings, countsFor, isMatchSec, matchResult } from "./standings.js";
 import { currentTeamId } from "./state.js";
 
 // --- Texte et navigation ---
@@ -78,72 +78,74 @@ export function moveFixture(fixtures, id, direction) {
   return blocks.flat();
 }
 
-// choice : full | half | off. Une demi-rencontre déjà placée garde sa série ;
-// choisie à la main, elle se joue dans la première.
-export function setFixtureChoice(fixtures, id, choice) {
+// choice : full | half | off. Une demi-rencontre déjà placée garde sa série ; choisie à la main, elle se joue dans
+// celle de halfMode.
+export function setFixtureChoice(fixtures, id, choice, halfMode = "half1") {
   return fixtures.map((fixture) => {
     if (fixture.id !== id || fixtureChoice(fixture) === choice) return fixture;
-    return { ...fixture, mode: choice === "half" ? "half1" : choice };
+    return { ...fixture, mode: choice === "half" ? halfMode : choice };
   });
 }
 
-export const fixtureChoice = ({ mode }) => (mode.startsWith("half") ? "half" : mode);
+const isHalf = ({ mode }) => mode.startsWith("half");
+
+export const fixtureChoice = (fixture) => (isHalf(fixture) ? "half" : fixture.mode);
+
+export const sameOrder = (p, q) => p.length === q.length && p.every(({ id }, index) => id === q[index].id);
 
 // Mêmes rencontres, mêmes modes, même ordre. Firebase rend les champs dans un autre ordre :
 // on ne compare donc pas le texte JSON.
-export function sameFixtures(p, q) {
-  return p.length === q.length && p.every(({ id, mode }, index) => id === q[index].id && mode === q[index].mode);
-}
+export const sameFixtures = (p, q) => sameOrder(p, q) && p.every(({ mode }, index) => mode === q[index].mode);
 
 // Même clé pour « c2t1-c0t1 » et « c0t1-c2t1 ».
 const teamsKey = (fixtureId) => fixtureId.split("-").sort().join("-");
 
 // Les équipes changent : reporte sur le nouvel ordre proposé (after) ce que l'utilisateur avait
-// changé (previous) par rapport à l'ancien (before). Un mode choisi à la main suit sa rencontre ;
-// un ordre choisi à la main est gardé, et chaque nouvelle rencontre se place après celle qui la
-// précède dans l'ordre proposé. lost : des ajustements ont disparu avec leurs rencontres.
-export function carryAdjustments(previous, before, after) {
+// changé (previous) par rapport à l'ancien (before). Un mode choisi à la main suit sa rencontre.
+//   reordered : l'ordre a été choisi à la main. Il est alors gardé, et chaque nouvelle rencontre se place après
+//     celle qui la précède dans l'ordre proposé ;
+//   moved : cet ordre-là compte comme un ajustement perdu (faux si l'on sait seulement qu'il n'est pas l'ordre proposé) ;
+//   arrange : sinon, donne l'ordre proposé pour les rencontres avec leurs modes choisis ;
+//   placed : clés des demies qui avaient déjà leur place, même si before ne le dit pas (voir switchFormat).
+// lost : des ajustements ont disparu avec leurs rencontres : une durée, une suppression, ou un ordre fait à la main.
+export function carryAdjustments(previous, before, after, { reordered = !sameOrder(previous, before), moved = reordered, arrange = (fixtures) => fixtures, placed = [] } = {}) {
   const keys = (fixtures) => fixtures.map(({ id }) => teamsKey(id));
   const modes = new Map(before.map(({ id, mode }) => [teamsKey(id), mode]));
   const chosen = new Map(
     previous.map(({ id, mode }) => [teamsKey(id), mode]).filter(([key, mode]) => mode !== modes.get(key)),
   );
-  const reordered = String(keys(previous)) !== String(keys(before));
-
-  const wanted = keys(after);
-  const removed = keys(previous).filter((key) => !wanted.includes(key));
-  const lost = removed.length > 0 && (reordered || removed.some((key) => chosen.has(key)));
-
-  let order = wanted;
-  if (reordered) {
-    order = keys(previous).filter((key) => wanted.includes(key));
-    wanted.forEach((key, index) => {
-      if (!order.includes(key)) order.splice(order.indexOf(wanted[index - 1]) + 1, 0, key);
-    });
-  }
-  // Les deux rencontres d'une mi-temps proposées forment un bloc (voir toBlocks). Il garde la place que
-  // l'utilisateur lui a donnée ; s'il vient d'apparaître, il ferme les séries, comme dans l'ordre proposé.
-  // En match sec, toutes les rencontres sont en « half1 » : il n'y a pas de bloc.
-  const [first, second] = ["half1", "half2"].map((mode) => after.filter((fixture) => fixture.mode === mode).map(({ id }) => teamsKey(id))[0]);
-  if (reordered && second && !chosen.has(first) && !chosen.has(second)) {
-    const wasBlock = modes.get(first) === "half1" && modes.get(second) === "half2";
-    order = order.filter((key) => key !== second && (wasBlock || key !== first));
-    if (wasBlock) order.splice(order.indexOf(first) + 1, 0, second);
-    else order.push(first, second);
-  }
-
   const adjusted = new Map(
     after.map((fixture) => [teamsKey(fixture.id), { ...fixture, mode: chosen.get(teamsKey(fixture.id)) ?? fixture.mode }]),
   );
-  return { fixtures: order.map((key) => adjusted.get(key)), lost };
+
+  const wanted = keys(after);
+  const removed = keys(previous).filter((key) => !wanted.includes(key));
+  const isAdjusted = (key) => chosen.has(key) && fixtureChoice({ mode: chosen.get(key) }) !== fixtureChoice({ mode: modes.get(key) ?? "" });
+  const lost = removed.length > 0 && (moved || removed.some(isAdjusted));
+  if (!reordered) return { fixtures: arrange(wanted.map((key) => adjusted.get(key))), lost };
+
+  const order = keys(previous).filter((key) => wanted.includes(key));
+  wanted.forEach((key, index) => {
+    if (!order.includes(key)) order.splice(order.indexOf(wanted[index - 1]) + 1, 0, key);
+  });
+  // Une rencontre que la proposition réduit à une mi-temps garde la place que l'utilisateur lui a donnée ; si elle
+  // vient de l'être, elle ferme les séries, comme dans l'ordre proposé. En match sec, rien n'est réduit.
+  const wasShort = (key) => !isMatchSec(before) && isHalf({ mode: modes.get(key) ?? "full" });
+  const shortened = isMatchSec(after) ? [] : keys(after.filter(isHalf)).filter((key) => !chosen.has(key) && !placed.includes(key) && !wasShort(key));
+  const inOrder = [...order.filter((key) => !shortened.includes(key)), ...shortened];
+  return { fixtures: inOrder.map((key) => adjusted.get(key)), lost };
 }
 
-// Change de format. before, after : rencontres proposées dans l'ancien et dans le nouveau. L'ordre choisi à la
-// main et les rencontres supprimées sont gardés ; une durée choisie n'a de sens que dans son format. lost : un
-// « Complet » choisi à la main a disparu.
-export function switchFormat(previous, before, after) {
+// Change de format. before, after : rencontres proposées dans l'ancien et dans le nouveau. Les rencontres supprimées
+// sont gardées ; une durée choisie n'a de sens que dans son format. remembered : en revenant à l'aller-retour, les
+// durées qu'on y avait laissées, { id, mode, chosen (à la main) }. options : voir carryAdjustments. lost : un « Complet »
+// choisi à la main a disparu.
+export function switchFormat(previous, before, after, { remembered = [], ...options } = {}) {
+  const chosenModes = new Map(remembered.filter(({ chosen }) => chosen).map(({ id, mode }) => [teamsKey(id), mode]));
+  const wanted = after.map((fixture) => ({ ...fixture, mode: chosenModes.get(teamsKey(fixture.id)) ?? fixture.mode }));
+  const placed = remembered.filter(isHalf).map(({ id }) => teamsKey(id));
   const single = (fixtures) => fixtures.map((fixture) => (fixture.mode === "off" ? fixture : { ...fixture, mode: "half1" }));
-  const { fixtures } = carryAdjustments(single(previous), single(before), after);
+  const { fixtures } = carryAdjustments(single(previous), single(before), wanted, { ...options, placed });
   const chosenFull = previous.filter(({ id, mode }) => mode === "full" && before.find((other) => other.id === id)?.mode !== "full");
   return { fixtures, lost: chosenFull.length > 0 };
 }
@@ -204,6 +206,52 @@ export function scoreChanges(before, after, renumber = (id) => id) {
     }
     changes.returned += returned.length;
     if (matchResult(fixture, before.scores) && !matchResult(target, after.scores)) changes.unfinished += 1;
+  }
+  return changes;
+}
+
+// En aller-retour, les matchs commencés qui passent de deux mi-temps à une seule, ou l'inverse. Ceux dont le score est
+// à ressaisir n'y sont pas (voir scoreChanges). renumber : voir lostHalves. Pour chacun, { fixtureId, isShorter, … } :
+//   dropped, back : scores, { a, b }, des mi-temps qui ne comptent plus, ou qui comptent de nouveau ;
+//   isWaiting : terminé, il attend maintenant une mi-temps.
+export function lengthChanges(before, after, renumber = (id) => id) {
+  const next = new Map(after.config.fixtures.map((fixture) => [teamsKey(fixture.id), fixture]));
+  return before.config.fixtures.flatMap((fixture) => {
+    const target = next.get(teamsKey(`${renumber(fixture.a)}-${renumber(fixture.b)}`));
+    const saved = before.scores[fixture.id];
+    if (!saved || !target || target.mode === "off" || fixture.mode === "off" || isHalf(fixture) === isHalf(target)) return [];
+    const [played, required] = [fixture, target].map(({ mode }) => REQUIRED_HALVES[mode]);
+    const scoresOf = (halves, others) => halves.filter((half) => saved[half] && !others.includes(half)).map((half) => ({ a: saved[half].a, b: saved[half].b }));
+    const [dropped, back] = [scoresOf(played, required), scoresOf(required, played)];
+    const isWaiting = matchResult(fixture, before.scores) !== null && !matchResult(target, after.scores);
+    if (isHalf(target) && !saved[required[0]]) return [];
+    return dropped.length + back.length > 0 || isWaiting ? [{ fixtureId: fixture.id, isShorter: isHalf(target), dropped, back, isWaiting }] : [];
+  });
+}
+
+// Ce que deviennent les scores entre niveaux quand le plateau passe par niveau, ou en revient. Rien n'est effacé
+// (voir applyConfig). renumber : voir lostHalves. Identifiants et scores sont ceux d'avant le changement.
+//   withdrawn : rencontres retirées dont le score ne compte plus, { fixtureId, halves: [{ a, b }] } ;
+//   restored : rencontres rétablies dont le score compte de nouveau, de même ;
+//   replay : rencontres rétablies, mais dont le score est celui d'une mi-temps qui ne se joue plus, { fixtureId, a, b } ;
+//   hidden : nombre de scores des rencontres rétablies qui restent enregistrés sans compter.
+export function levelChanges(before, after, renumber = (id) => id) {
+  const changes = { withdrawn: [], restored: [], replay: [], hidden: 0 };
+  const [wasByLevel, isNowByLevel] = [before, after].map(({ config }) => isByLevel(config));
+  if (wasByLevel === isNowByLevel) return changes;
+  const next = new Map(after.config.fixtures.map((fixture) => [teamsKey(fixture.id), fixture]));
+  for (const fixture of before.config.fixtures) {
+    const saved = before.scores[fixture.id];
+    const target = next.get(teamsKey(`${renumber(fixture.a)}-${renumber(fixture.b)}`));
+    if (!saved || !target || !isAcrossLevels(fixture)) continue;
+    const required = REQUIRED_HALVES[(isNowByLevel ? fixture : target).mode];
+    if (!required) continue; // supprimée à la main
+    const counted = required.filter((half) => saved[half]).map((half) => ({ a: saved[half].a, b: saved[half].b }));
+    if (counted.length > 0) changes[isNowByLevel ? "withdrawn" : "restored"].push({ fixtureId: fixture.id, halves: counted });
+    if (isNowByLevel) continue;
+    const others = Object.keys(saved).filter((half) => !required.includes(half));
+    changes.hidden += others.length;
+    if (counted.length === 0) changes.replay.push({ fixtureId: fixture.id, a: saved[others[0]].a, b: saved[others[0]].b });
   }
   return changes;
 }
@@ -399,25 +447,27 @@ export function matchProgress(done, total) {
 
 export const HALF_MATCH = "Une rencontre d’une seule mi-temps compte pour un demi-match.";
 
-// Les classements à montrer, à l'écran comme sur papier : « Équipes 1 » et « Général » dès qu'un
-// club a deux équipes, un seul sans titre sinon. excluded : rencontres hors du premier classement ; halfMatchNote :
-// l'explication du demi-match, "" si rien n'y compte pour un demi.
+const TITLES = { firsts: "Équipes 1", seconds: "Équipes 2", all: "Général à la moyenne" };
+
+// Les classements à montrer, à l'écran comme sur papier : « Équipes 1 » et « Général » dès qu'un club a deux
+// équipes, un seul sans titre sinon. Par niveau, « Équipes 2 » entre les deux, s'il y a au moins deux équipes 2.
+// excluded : rencontres qui ne comptent que dans « Général » (dans aucun, s'il n'y en a qu'un) ; hasSeconds : « Équipes
+// 2 » y est ; halfMatchNote : l'explication du demi-match, "" si rien n'y compte pour un demi.
 export function plateauStandings({ config, scores }) {
   const teams = buildTeams(config.clubs);
   const fixtures = config.fixtures.filter((fixture) => fixture.mode !== "off");
   const matchSec = isMatchSec(fixtures);
-  const counted = fixtures.filter((fixture) => countsForFirsts(fixture, teams, matchSec));
-  const excluded = fixtures.filter((fixture) => !counted.includes(fixture));
   const single = teams.every((team) => team.isFirst);
-  const table = (scope, title, played) => {
+  const hasSeconds = isByLevel(config) && teams.filter((team) => !team.isFirst).length > 1;
+  const levels = hasSeconds ? ["firsts", "seconds"] : ["firsts"];
+  const excluded = fixtures.filter((fixture) => !levels.some((scope) => countsFor(scope, fixture, teams, matchSec)));
+  const tables = (single ? levels : [...levels, "all"]).map((scope) => {
     const rows = computeStandings(teams, fixtures, scores, scope);
-    return { scope, title, rows, ranks: standingRanks(rows, scope), progress: standingProgress(played, scores) };
-  };
-  const tables = single
-    ? [table("firsts", "", counted)]
-    : [table("firsts", "Équipes 1", counted), table("all", "Général à la moyenne", fixtures)];
+    const played = fixtures.filter((fixture) => countsFor(scope, fixture, teams, matchSec));
+    return { scope, title: single ? "" : TITLES[scope], rows, ranks: standingRanks(rows, scope), progress: standingProgress(played, scores) };
+  });
   const hasHalfMatch = !single && !matchSec && fixtures.some(({ mode }) => mode !== "full");
-  return { teams, single, matchSec, excluded, tables, halfMatchNote: hasHalfMatch ? HALF_MATCH : "" };
+  return { teams, single, hasSeconds, matchSec, excluded, tables, halfMatchNote: hasHalfMatch ? HALF_MATCH : "" };
 }
 
 // Forme : pour chaque équipe, l'issue (won, drawn ou lost) de ses matchs comptés dans le classement
@@ -428,7 +478,7 @@ export function teamForm({ config, scores }, scope) {
   const form = new Map(teams.map((team) => [team.id, []]));
   for (const fixture of playOrder(config)) {
     const result = matchResult(fixture, scores);
-    if (!result || (scope === "firsts" && !countsForFirsts(fixture, teams, matchSec))) continue;
+    if (!result || !countsFor(scope, fixture, teams, matchSec)) continue;
     const outcome = Math.sign(result.a - result.b);
     form.get(fixture.a).push(["lost", "drawn", "won"][outcome + 1]);
     form.get(fixture.b).push(["won", "drawn", "lost"][outcome + 1]);
@@ -445,7 +495,10 @@ function standingProgress(fixtures, scores) {
 // En match sec, la règle suffit : la liste de tous les autres matchs n'apprendrait rien.
 export const FIRSTS_ONLY = "« Équipes 1 » ne compte que les matchs entre équipes 1.";
 
-export const excludedTitle = (single) => `Ne comptent pas dans ${single ? "le classement" : "« Équipes 1 »"} :`;
+export function excludedTitle({ single, hasSeconds }) {
+  if (hasSeconds) return "Ne comptent ni dans « Équipes 1 », ni dans « Équipes 2 » :";
+  return `Ne comptent pas dans ${single ? "le classement" : "« Équipes 1 »"} :`;
+}
 
 // --- Enregistrer un plateau ---
 
@@ -469,7 +522,7 @@ export const situation = (now) => `Situation à ${formatTime(now)} le ${formatDa
 // Texte brut à coller dans une messagerie : une ligne par équipe, une ligne par match.
 export function recapText(plateau, now) {
   const { config, scores } = plateau;
-  const { teams, single, matchSec, excluded, tables, halfMatchNote } = plateauStandings(plateau);
+  const { teams, single, hasSeconds, matchSec, excluded, tables, halfMatchNote } = plateauStandings(plateau);
   const names = ({ a, b }) => [a, b].map((id) => teams.find((team) => team.id === id).name).join(" – ");
   // Dit quelle colonne de la feuille de match remplir.
   const half = ({ mode }) => (mode === "full" || matchSec ? "" : ` (${HALF_NAMES[REQUIRED_HALVES[mode][0]]} seulement)`);
@@ -484,7 +537,7 @@ export function recapText(plateau, now) {
     ["Résultats", ...playOrder(config).map((fixture) => `${names(fixture)} : ${recapScore(fixture, scores)}${half(fixture)}`)],
   ];
   if (excluded.length > 0 && matchSec) blocks.push([FIRSTS_ONLY]);
-  else if (excluded.length > 0) blocks.push([excludedTitle(single), ...excluded.map((fixture) => names(fixture) + half(fixture))]);
+  else if (excluded.length > 0) blocks.push([excludedTitle({ single, hasSeconds }), ...excluded.map((fixture) => names(fixture) + half(fixture))]);
   return blocks.map((lines) => lines.join("\n")).join("\n\n");
 }
 

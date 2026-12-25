@@ -22,6 +22,7 @@ import {
   locateOp,
   normalizePlateau,
 } from "./state.js";
+import { isByLevel } from "./fixtures.js";
 import { isMatchSec } from "./standings.js";
 import { halfProgress, plateauName } from "./ui-helpers.js";
 
@@ -44,6 +45,7 @@ const NOT_FOUND = "Plateau introuvable.";
 const OWNER_ONLY = "Seul le créateur du plateau peut modifier la mise en place.";
 const DELETE_OWNER_ONLY = "Seul l’organisateur peut supprimer ce plateau.";
 const DAMAGED = "Les données de ce plateau sont abîmées : l’appli ne peut pas le supprimer.";
+const OLD_RULES = (what) => `Firebase a refusé ce plateau ${what} : rien n’est enregistré. Ses règles sont sans doute à mettre à jour (voir README, «\u00a0Passage à 2 clubs et à 3 terrains\u00a0»).`;
 const UNSENT = "Des saisies de ce plateau ne sont pas encore envoyées. Réessayez au retour du réseau.";
 const READ_ONLY = "Ce plateau, créé avant l’activation du partage, ne se modifie plus.";
 export const CLUBS_CHANGED = "Les clubs de ce plateau ont été changés ailleurs entre-temps. Rechargez la page, puis refaites vos changements.";
@@ -408,11 +410,21 @@ async function writeConfig(config, write) {
     await write(config);
     return true;
   } catch (error) {
-    if (!config.halfMinutes || !isDenied(error)) throw error;
+    if (!isDenied(error)) throw error;
     const { halfMinutes, ...accepted } = config;
-    await write(accepted);
+    if (!halfMinutes) throw explainDenial(config, error);
+    await writeConfig(accepted, write);
     return false;
   }
+}
+
+// Des règles Firebase publiées avant leur ajout refusent deux clubs, trois terrains et les rencontres par niveau : rien
+// à faire dans l'appli.
+function explainDenial(config, error) {
+  const news = [config.clubs.length < 3 && "à 2 clubs", config.terrains > 2 && "sur 3 terrains", isByLevel(config) && "par niveau"].filter(Boolean);
+  if (news.length === 0) return error;
+  const what = news.length > 1 ? `${news.slice(0, -1).join(", ")} et ${news.at(-1)}` : news[0];
+  return new StoreError(OLD_RULES(what), { cause: error });
 }
 
 // Comme saveConfig, renvoie false si le plateau est enregistré sans sa durée (voir writeConfig).

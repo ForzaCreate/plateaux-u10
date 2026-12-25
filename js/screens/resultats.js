@@ -2,8 +2,8 @@
 // commence par le nom du plateau et les classements, masqués à l'écran.
 
 import { app, refresh } from "../app.js";
-import { buildTeams } from "../fixtures.js";
-import { countsForFirsts, isMatchSec, matchResult } from "../standings.js";
+import { buildTeams, isAcrossLevels, isByLevel } from "../fixtures.js";
+import { countsFor, isMatchSec, matchResult } from "../standings.js";
 import {
   escapeHtml as esc,
   fileName,
@@ -31,6 +31,7 @@ export function renderResults(plateau) {
   const done = fixtures.filter((fixture) => matchResult(fixture, scores)).length;
   const single = teams.every((team) => team.isFirst);
   const matchSec = isMatchSec(config.fixtures);
+  const byLevel = isByLevel(config);
   const rule = matchSec ? "Un match compte une fois son score validé." : "Le total d’un match s’affiche une fois ses mi-temps validées.";
   return `
     <section class="page results">
@@ -42,7 +43,7 @@ export function renderResults(plateau) {
       </div>
       ${renderSave()}
       <ol class="sheets" role="list">
-        ${fixtures.map((fixture, index) => renderSheet({ fixture, index, teams, scores, single, matchSec })).join("")}
+        ${fixtures.map((fixture, index) => renderSheet({ fixture, index, teams, scores, single, byLevel, matchSec })).join("")}
       </ol>
     </section>`;
 }
@@ -107,13 +108,15 @@ function restoreTitle() {
 
 // Une ligne par match, comme dans la presse : le total entre les deux équipes, les mi-temps dessous. En match
 // sec, un seul score : dessous, seulement celui d'un match en cours.
-function renderSheet({ fixture, index, teams, scores, single, matchSec }) {
+function renderSheet({ fixture, index, teams, scores, single, byLevel, matchSec }) {
   const [a, b] = teamsOf(fixture, teams);
   const total = matchResult(fixture, scores);
   const outcome = (side, other) => (total && total[side] > total[other] ? "won" : "");
   const team = (row, side, other) => `<span class="sheet-team" data-side="${side}" data-outcome="${outcome(side, other)}">${teamBar(row)}</span>`;
   const notes = [halfNote(fixture, matchSec)];
-  if (!matchSec && !countsForFirsts(fixture, teams)) notes.push(`<span>ne compte pas au classement${single ? "" : " des équipes 1"}</span>`);
+  // Le classement du niveau des deux équipes ; celui des équipes 1 si le plateau mélange les niveaux.
+  const [scope, level] = byLevel && !isAcrossLevels(fixture) && !a.isFirst ? ["seconds", "équipes 2"] : ["firsts", "équipes 1"];
+  if (!matchSec && !countsFor(scope, fixture, teams)) notes.push(`<span>ne compte pas au classement${single ? "" : ` des ${level}`}</span>`);
   const note = notes.filter(Boolean).join(`<span class="visually-hidden">, </span>`);
   const halves = matchSec ? renderLive(fixture, scores) : renderHalves(fixture, scores, total);
   return `

@@ -5,7 +5,7 @@
 // visite suivante, efface l'ancienne et la page propose de recharger. Après une modification à la
 // main, sans Node, mettre n'importe quelle autre valeur suffit.
 
-const VERSION = "6bd012da07c9";
+const VERSION = "5f5f46b5bb2f";
 
 const PREFIX = "plateaux-u10-";
 const CACHE = PREFIX + VERSION;
@@ -18,6 +18,9 @@ const SHELL = [
   "css/style.css",
   "js/app.js",
   "js/fixtures.js",
+  "js/ordering.js",
+  "js/orders.js",
+  "js/past-orders.js",
   "js/standings.js",
   "js/state.js",
   "js/store.js",

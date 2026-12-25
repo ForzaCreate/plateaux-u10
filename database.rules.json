@@ -24,9 +24,9 @@
         "config": {
           ".validate": "newData.hasChildren(['clubs', 'terrains', 'sameClub', 'fixtures'])",
           "clubs": {
-            ".validate": "newData.hasChildren(['0', '1', '2'])",
+            ".validate": "newData.hasChildren(['0', '1'])",
             "$club": {
-              ".validate": "($club === '0' || $club === '1' || $club === '2' || $club === '3' || ($club === '4' && newData.parent().child('3').exists())) && newData.hasChildren(['name', 'teams', 'color'])",
+              ".validate": "($club === '0' || $club === '1' || $club === '2' || ($club === '3' && newData.parent().child('2').exists()) || ($club === '4' && newData.parent().child('3').exists())) && newData.hasChildren(['name', 'teams', 'color'])",
               "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30" },
               "teams": { ".validate": "newData.val() === 1 || newData.val() === 2" },
               "color": { ".validate": "newData.isString() && newData.val().matches(/^#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/)" },
@@ -34,8 +34,9 @@
               "$other": { ".validate": false }
             }
           },
-          "terrains": { ".validate": "newData.val() === 1 || newData.val() === 2" },
+          "terrains": { ".validate": "newData.val() === 1 || newData.val() === 2 || newData.val() === 3" },
           "sameClub": { ".validate": "newData.isBoolean()" },
+          "levels": { ".validate": "newData.isBoolean()" },
           "halfMinutes": { ".validate": "newData.isNumber() && newData.val() >= 3 && newData.val() <= 20 && newData.val() % 1 === 0" },
           "fixtures": {
             ".validate": "newData.hasChildren(['0'])",

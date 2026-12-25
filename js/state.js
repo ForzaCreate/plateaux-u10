@@ -1,12 +1,13 @@
 // Opérations sur l'état d'un plateau (fonctions pures : rien n'est modifié sur place).
 
-import { buildTeams, generateFixtures } from "./fixtures.js";
+import { buildTeams, generateFixtures, isAcrossLevels, isByLevel } from "./fixtures.js";
 import { isMatchSec } from "./standings.js";
 
 const NOISY_NAME = "Noisy-le-Grand";
 const NAME_MAX = 30;
-export const MIN_CLUBS = 3;
+export const MIN_CLUBS = 2; // comme dans database.rules.json
 export const MAX_CLUBS = 5; // comme dans database.rules.json
+export const TERRAINS = [1, 2, 3]; // comme dans database.rules.json
 export const SCORE_MAX = 99; // comme dans database.rules.json
 export const HALF_MINUTES = { min: 3, max: 20 }; // durée d'une mi-temps, comme dans database.rules.json
 const EMPTY_HALF = { a: 0, b: 0, done: false };
@@ -15,10 +16,23 @@ const PLAYED_HALVES = { full: ["h1", "h2"], half1: ["h1"], half2: ["h2"], off: [
 
 // --- Mise en place ---
 //
-// club : { name, teams, color, key }. key, un repère au hasard, n'existe que sur les clubs ajoutés (4 et 5) :
-// eux seuls peuvent changer de place, quand un autre est retiré, et un nom peut passer d'un club à l'autre.
+// club : { name, teams, color, key }. key, le repère du club, le suit quand il change de place parce qu'un autre
+// est retiré ; un nom, lui, peut passer d'un club à l'autre. Un club ajouté en reçoit un au hasard. Un club de départ
+// n'en a pas tant que la mise en place n'est pas enregistrée (voir withKeys) : sa place en tient lieu.
 
 const isClubCount = (count) => count >= MIN_CLUBS && count <= MAX_CLUBS;
+
+const clubKey = (club, index) => club.key ?? `c${index}`;
+
+// Les mêmes clubs, chacun avec son repère écrit, celui qui vaut déjà par défaut. Une version précédente de l'appli s'en
+// remet à la place d'un club sans repère : ses saisies en attente iraient au club qui a pris cette place.
+export const withKeys = (clubs) => clubs.map((club, index) => ({ ...club, key: clubKey(club, index) }));
+
+// Les clubs restants quand celui de la place removed est retiré. Ceux qui remontent emportent leur repère.
+export const withoutClub = (clubs, removed) =>
+  clubs
+    .map((club, index) => (index > removed ? { ...club, key: clubKey(club, index) } : club))
+    .filter((_, index) => index !== removed);
 
 export function validateClubs(clubs) {
   const cleaned = clubs.map((club, index) => {
@@ -36,13 +50,15 @@ export function validateClubs(clubs) {
 }
 
 // Les rencontres fournies (ajustées à la main) sont reprises telles quelles. halfMinutes, facultatif, n'est
-// écrit que s'il est choisi : des règles Firebase publiées avant son ajout le refusent.
-function buildConfig({ clubs, terrains, sameClub, fixtures, halfMinutes }) {
+// écrit que s'il est choisi : des règles Firebase publiées avant son ajout le refusent. De même pour levels (par
+// niveau, voir isByLevel).
+function buildConfig({ clubs, terrains, sameClub, levels, fixtures, halfMinutes }) {
   return {
     clubs,
     terrains,
     sameClub,
-    fixtures: fixtures ?? generateFixtures(buildTeams(clubs), { sameClub }),
+    ...(isByLevel({ levels }) && { levels }),
+    fixtures: fixtures ?? generateFixtures(buildTeams(clubs), { sameClub, terrains, levels }),
     ...(halfMinutes && { halfMinutes }),
   };
 }
@@ -65,7 +81,7 @@ const sameClubs = (p, q) =>
 export const hasClubConflict = ({ config }, { clubs, previous }) =>
   Boolean(previous) && !sameClubs(previous.clubs, config.clubs) && !sameClubs(clubs, config.clubs);
 
-// L'identifiant d'une équipe contient la place de son club : quand le club 4 est retiré, le club 5
+// L'identifiant d'une équipe contient la place de son club : quand le club 2 est retiré, le club 3
 // prend cette place. Renvoie la fonction qui donne le nouvel identifiant, ou null pour un club retiré.
 // clubs, previous : la nouvelle mise en place (voir applyConfig). previous vaut { clubs, origins } : les
 // clubs de départ et, pour chaque nouveau club, sa place d'avant (null s'il est ajouté). Si le plateau a
@@ -82,10 +98,12 @@ export function teamRenumbering(plateau, { clubs, previous }) {
 
 // Change la mise en place. previous : voir teamRenumbering ; vérifier hasClubConflict d'abord.
 // Une rencontre qui existe encore garde toutes ses mi-temps, même celles que son nouveau mode ne
-// joue pas : les classements les ignorent.
+// joue pas : les classements les ignorent. Par niveau, une rencontre entre niveaux qui a un score reste elle aussi,
+// supprimée (« off ») : sans elle, les règles du serveur refuseraient ce score, qui revient avec « Toutes les équipes ».
 export function applyConfig(plateau, { previous, ...newConfig }) {
   const config = buildConfig(newConfig);
   const renumber = teamRenumbering(plateau, { clubs: config.clubs, previous });
+  if (isByLevel(config)) config.fixtures = [...config.fixtures, ...scoredAcrossLevels(plateau, config, renumber)];
   const oldFixtures = new Map(
     plateau.config.fixtures.map(({ id, ...f }) => {
       const [a, b] = [renumber(f.a), renumber(f.b)];
@@ -101,6 +119,17 @@ export function applyConfig(plateau, { previous, ...newConfig }) {
     scores[fixture.id] = flipped ? flipHalves(oldHalves) : oldHalves;
   }
   return { ...plateau, config, scores };
+}
+
+// Les rencontres entre niveaux du plateau qui ont un score et dont les équipes sont encore là, absentes de config.
+function scoredAcrossLevels({ config: { fixtures }, scores }, config, renumber) {
+  const teamIds = buildTeams(config.clubs).map(({ id }) => id);
+  const known = new Set(config.fixtures.map(({ a, b }) => pairKey(a, b)));
+  return fixtures
+    .filter((fixture) => scores[fixture.id] && isAcrossLevels(fixture))
+    .map((fixture) => [renumber(fixture.a), renumber(fixture.b)])
+    .filter(([a, b]) => teamIds.includes(a) && teamIds.includes(b) && !known.has(pairKey(a, b)))
+    .map(([a, b]) => ({ id: `${a}-${b}`, a, b, mode: "off" }));
 }
 
 // Firebase n'enregistre ni objet ni tableau vide : on les rétablit à la lecture.
@@ -158,8 +187,8 @@ const isValidMinutes = (minutes) =>
 export function isValidPlateau(plateau) {
   if (!isRecord(plateau) || !isText(plateau.id) || !isText(plateau.owner) || !isDate(plateau.createdAt)) return false;
   const { config, scores } = plateau;
-  if (!isRecord(config) || ![1, 2].includes(config.terrains) || typeof config.sameClub !== "boolean") return false;
-  if (!isValidMinutes(config.halfMinutes)) return false;
+  if (!isRecord(config) || !TERRAINS.includes(config.terrains) || typeof config.sameClub !== "boolean") return false;
+  if (!isValidMinutes(config.halfMinutes) || !["undefined", "boolean"].includes(typeof config.levels)) return false;
   const { clubs, fixtures } = config;
   if (!Array.isArray(clubs) || !isClubCount(clubs.length) || !clubs.every(isValidClub)) return false;
   const teamIds = buildTeams(clubs).map((team) => team.id);
@@ -230,12 +259,13 @@ export const clubMarks = ({ config }) => ({
   keys: config.clubs.map((club) => club.key ?? null),
 });
 
-// Identifiant actuel d'une équipe désignée quand les clubs avaient ces repères ; null si son club est
-// retiré. Un club sans repère n'a pas pu changer de place.
+// Identifiant actuel d'une équipe désignée quand les clubs avaient ces repères (null : pas encore de repère) ;
+// null si son club est retiré. Sans keys, la saisie date d'une version où aucun club ne changeait de place.
 export function currentTeamId(plateau, teamId, keys) {
-  const key = keys?.[Number(teamId[1])];
-  if (!key) return teamId;
-  const index = plateau.config.clubs.findIndex((club) => club.key === key);
+  if (!keys) return teamId;
+  const place = Number(teamId[1]);
+  const key = clubKey({ key: keys[place] }, place);
+  const index = plateau.config.clubs.findIndex((club, current) => clubKey(club, current) === key);
   return index === -1 ? null : `c${index}${teamId.slice(2)}`;
 }
 
