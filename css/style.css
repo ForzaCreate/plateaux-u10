@@ -1669,6 +1669,11 @@ h2 + .hint {
   border: 0;
 }
 
+/* « Terrain 3 libre » s'aligne sur l'intitulé des autres terrains. */
+.rotations[data-terrains] .is-current .pitches > .match-free:nth-child(n) {
+  padding-inline: var(--gutter);
+}
+
 .is-current .match-head {
   min-height: 38px;
   padding-inline: var(--gutter);

@@ -208,6 +208,31 @@ for (const viewport of SIZES) {
   });
 }
 
+for (const viewport of [...SIZES, { width: 1040, height: 900 }]) {
+  test(`terrain libre de la rotation en cours : aligné sur les autres terrains, ${sizeName(viewport)}`, async () => {
+    const page = await newPhone({ viewport });
+    await openNew(page);
+    await page.fill("#name-1", "Neuilly");
+    await page.click("#teams-1-2");
+    await page.click("#remove-club-2");
+    await pause(page);
+    await page.click("#terrains-3");
+    await launch(page);
+    const lefts = await page.locator(".is-current :is(.match-head span:first-child, .match-free)").evaluateAll((all) =>
+      all.map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element); // la place du texte, marges comprises
+        return Math.round(range.getBoundingClientRect().left);
+      }),
+    );
+    assert.equal(lefts.length, 3);
+    assert.deepEqual([...new Set(lefts)], [lefts[0]], `Terrain 1, 2 et 3 : ${lefts}`);
+    await assertFits(page);
+    await shot(page, `terrain-libre-${sizeName(viewport)}`);
+    await page.context().close();
+  });
+}
+
 test("règles Firebase d'avant : 2 clubs et 3 terrains refusés, l'écran dit pourquoi et rien n'est enregistré", async () => {
   const firebase = createFakeFirebase(browser, { rules: OLD_RULES });
   const { page } = await firebase.phone("camille", { viewport: SIZES[1] });
