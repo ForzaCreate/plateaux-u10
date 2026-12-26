@@ -447,43 +447,28 @@ export function matchProgress(done, total) {
 
 export const HALF_MATCH = "Une rencontre d’une seule mi-temps compte pour un demi-match.";
 
-const TITLES = { firsts: "Équipes 1", seconds: "Équipes 2", all: "Général à la moyenne" };
+const TITLES = { total: "Général", firsts: "Équipes 1", seconds: "Équipes 2", all: "Général à la moyenne" };
 
-// Les classements à montrer, à l'écran comme sur papier : « Équipes 1 » et « Général » dès qu'un club a deux
-// équipes, un seul sans titre sinon. Par niveau, « Équipes 2 » entre les deux, s'il y a au moins deux équipes 2.
-// excluded : rencontres qui ne comptent que dans « Général » (dans aucun, s'il n'y en a qu'un) ; hasSeconds : « Équipes
+// Les classements à montrer, à l'écran comme sur papier : « Général », « Équipes 1 » et « Général à la moyenne » dès
+// qu'un club a deux équipes, un seul sans titre sinon. « Équipes 2 » suit « Équipes 1 » si deux équipes 2 se rencontrent.
+// excluded : rencontres qui ne comptent que dans les deux généraux (dans aucun, s'il n'y a qu'un classement) ; hasSeconds : « Équipes
 // 2 » y est ; halfMatchNote : l'explication du demi-match, "" si rien n'y compte pour un demi.
 export function plateauStandings({ config, scores }) {
   const teams = buildTeams(config.clubs);
   const fixtures = config.fixtures.filter((fixture) => fixture.mode !== "off");
   const matchSec = isMatchSec(fixtures);
   const single = teams.every((team) => team.isFirst);
-  const hasSeconds = isByLevel(config) && teams.filter((team) => !team.isFirst).length > 1;
+  const seconds = new Set(teams.filter((team) => !team.isFirst).map(({ id }) => id));
+  const hasSeconds = fixtures.some(({ a, b }) => seconds.has(a) && seconds.has(b));
   const levels = hasSeconds ? ["firsts", "seconds"] : ["firsts"];
   const excluded = fixtures.filter((fixture) => !levels.some((scope) => countsFor(scope, fixture, teams, matchSec)));
-  const tables = (single ? levels : [...levels, "all"]).map((scope) => {
+  const tables = (single ? levels : ["total", ...levels, "all"]).map((scope) => {
     const rows = computeStandings(teams, fixtures, scores, scope);
     const played = fixtures.filter((fixture) => countsFor(scope, fixture, teams, matchSec));
     return { scope, title: single ? "" : TITLES[scope], rows, ranks: standingRanks(rows, scope), progress: standingProgress(played, scores) };
   });
   const hasHalfMatch = !single && !matchSec && fixtures.some(({ mode }) => mode !== "full");
   return { teams, single, hasSeconds, matchSec, excluded, tables, halfMatchNote: hasHalfMatch ? HALF_MATCH : "" };
-}
-
-// Forme : pour chaque équipe, l'issue (won, drawn ou lost) de ses matchs comptés dans le classement
-// « scope », dans l'ordre où ils se jouent.
-export function teamForm({ config, scores }, scope) {
-  const teams = buildTeams(config.clubs);
-  const matchSec = isMatchSec(config.fixtures);
-  const form = new Map(teams.map((team) => [team.id, []]));
-  for (const fixture of playOrder(config)) {
-    const result = matchResult(fixture, scores);
-    if (!result || !countsFor(scope, fixture, teams, matchSec)) continue;
-    const outcome = Math.sign(result.a - result.b);
-    form.get(fixture.a).push(["lost", "drawn", "won"][outcome + 1]);
-    form.get(fixture.b).push(["won", "drawn", "lost"][outcome + 1]);
-  }
-  return form;
 }
 
 function standingProgress(fixtures, scores) {
@@ -493,7 +478,10 @@ function standingProgress(fixtures, scores) {
 }
 
 // En match sec, la règle suffit : la liste de tous les autres matchs n'apprendrait rien.
-export const FIRSTS_ONLY = "« Équipes 1 » ne compte que les matchs entre équipes 1.";
+export const levelsOnly = (hasSeconds) =>
+  hasSeconds
+    ? "« Équipes 1 » ne compte que les matchs entre équipes 1, « Équipes 2 » que ceux entre équipes 2."
+    : "« Équipes 1 » ne compte que les matchs entre équipes 1.";
 
 export function excludedTitle({ single, hasSeconds }) {
   if (hasSeconds) return "Ne comptent ni dans « Équipes 1 », ni dans « Équipes 2 » :";
@@ -531,12 +519,12 @@ export function recapText(plateau, now) {
     ...tables.map(({ scope, title, rows, ranks, progress }) => [
       title ? `Classement « ${title} »` : "Classement",
       progress,
-      ...(scope === "all" && halfMatchNote ? [halfMatchNote] : []),
+      ...(scope === "total" && halfMatchNote ? [halfMatchNote] : []),
       ...rows.map((row, index) => recapRow(row, ranks[index], scope)),
     ]),
     ["Résultats", ...playOrder(config).map((fixture) => `${names(fixture)} : ${recapScore(fixture, scores)}${half(fixture)}`)],
   ];
-  if (excluded.length > 0 && matchSec) blocks.push([FIRSTS_ONLY]);
+  if (excluded.length > 0 && matchSec) blocks.push([levelsOnly(hasSeconds)]);
   else if (excluded.length > 0) blocks.push([excludedTitle({ single, hasSeconds }), ...excluded.map((fixture) => names(fixture) + half(fixture))]);
   return blocks.map((lines) => lines.join("\n")).join("\n\n");
 }

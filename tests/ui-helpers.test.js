@@ -45,7 +45,6 @@ import {
   setFixtureChoice,
   standingRanks,
   switchFormat,
-  teamForm,
   durationText,
   estimateDuration,
   formatDuration,
@@ -545,20 +544,7 @@ test("deletedMessage : nomme le plateau supprimé, s'il est encore connu", () =>
   assert.match(deletedMessage(null), /^Un plateau a été supprimé : /);
 });
 
-test("teamForm : issues dans l'ordre des matchs, seulement ceux que compte chaque classement", () => {
-  const plateau = savedPlateau([2, 2, 1], undefined, {
-    "c0t1-c1t1": { h1: validated(2, 1), h2: validated(1, 1) },
-    "c0t2-c1t2": { h1: validated(1, 2), h2: validated(0, 0) },
-    "c2t1-c0t1": { h1: validated(1, 0), h2: { a: 4, b: 0, done: false } }, // pas encore terminé
-    "c0t1-c1t2": { h1: validated(0, 1), h2: validated(1, 1) },
-    "c2t1-c0t2": { h1: validated(0, 0) },
-  });
-  const form = (scope) => Object.fromEntries(teamForm(plateau, scope));
-  assert.deepEqual(form("firsts"), { c0t1: ["won"], c0t2: [], c1t1: ["lost"], c1t2: [], c2t1: [] });
-  assert.deepEqual(form("all"), { c0t1: ["won", "lost"], c0t2: ["lost", "drawn"], c1t1: ["lost"], c1t2: ["won", "won"], c2t1: ["drawn"] });
-});
-
-test("recapText : plateau en cours, deux classements", () => {
+test("recapText : plateau en cours, les quatre classements", () => {
   const plateau = savedPlateau([2, 2, 1], undefined, {
     "c0t1-c1t1": { h1: validated(2, 1), h2: validated(1, 1) },
     "c2t1-c0t2": { h1: validated(0, 0) },
@@ -570,15 +556,28 @@ test("recapText : plateau en cours, deux classements", () => {
     `Plateau du 24/12/2026 – Noisy-le-Grand, Neuilly, Champs
 Situation à 14 h 32 le 24/12/2026
 
+Classement « Général »
+2 matchs sur 8 terminés.
+Une rencontre d’une seule mi-temps compte pour un demi-match.
+1er Noisy-le-Grand 1 : 3 pts, 1 joué (1 G, 0 N, 0 P), essais 3-2, diff +1
+2e Noisy-le-Grand 2 : 0,5 pt, 0,5 joué (0 G, 0,5 N, 0 P), essais 0-0, diff 0
+2e Champs : 0,5 pt, 0,5 joué (0 G, 0,5 N, 0 P), essais 0-0, diff 0
+4e Neuilly 1 : 0 pt, 1 joué (0 G, 0 N, 1 P), essais 2-3, diff −1
+Neuilly 2 : pas encore de match
+
 Classement « Équipes 1 »
 1 match sur 3 terminé.
 1er Noisy-le-Grand 1 : 3 pts, 1 joué (1 G, 0 N, 0 P), essais 3-2, diff +1
 2e Neuilly 1 : 0 pt, 1 joué (0 G, 0 N, 1 P), essais 2-3, diff −1
 Champs : pas encore de match
 
+Classement « Équipes 2 »
+0 match sur 1 terminé.
+Noisy-le-Grand 2 : pas encore de match
+Neuilly 2 : pas encore de match
+
 Classement « Général à la moyenne »
 2 matchs sur 8 terminés.
-Une rencontre d’une seule mi-temps compte pour un demi-match.
 1er Noisy-le-Grand 1 : moyenne 3,00, 3 pts, 1 joué (1 G, 0 N, 0 P), essais 3-2, diff +1
 2e Noisy-le-Grand 2 : moyenne 1,00, 0,5 pt, 0,5 joué (0 G, 0,5 N, 0 P), essais 0-0, diff 0
 2e Champs : moyenne 1,00, 0,5 pt, 0,5 joué (0 G, 0,5 N, 0 P), essais 0-0, diff 0
@@ -595,8 +594,7 @@ Noisy-le-Grand 1 – Neuilly 2 : à jouer
 Champs – Noisy-le-Grand 2 : 0-0 (1re mi-temps seulement)
 Champs – Neuilly 2 : à jouer (2e mi-temps seulement)
 
-Ne comptent pas dans « Équipes 1 » :
-Noisy-le-Grand 2 – Neuilly 2
+Ne comptent ni dans « Équipes 1 », ni dans « Équipes 2 » :
 Noisy-le-Grand 2 – Neuilly 1
 Noisy-le-Grand 1 – Neuilly 2
 Champs – Noisy-le-Grand 2 (1re mi-temps seulement)
@@ -881,23 +879,26 @@ const levelPlateau = (sizes, scores) => {
 };
 const titles = (plateau) => plateauStandings(plateau).tables.map(({ title }) => title);
 
-test("plateauStandings : « Équipes 2 » seulement par niveau, à partir de deux équipes 2", () => {
-  assert.deepEqual(titles(levelPlateau([2, 2, 1])), ["Équipes 1", "Équipes 2", "Général à la moyenne"]);
-  assert.deepEqual(titles(savedPlateau([2, 2, 1])), ["Équipes 1", "Général à la moyenne"]);
-  assert.deepEqual(titles(levelPlateau([2, 1, 1])), ["Équipes 1", "Général à la moyenne"], "une seule équipe 2 : aucun match entre équipes 2");
+test("plateauStandings : ordre des tableaux, « Équipes 2 » dès que deux équipes 2 se rencontrent", () => {
+  const four = ["Général", "Équipes 1", "Équipes 2", "Général à la moyenne"];
+  assert.deepEqual(titles(levelPlateau([2, 2, 1])), four);
+  const mixed = savedPlateau([2, 2, 1]);
+  assert.deepEqual(titles(mixed), four);
+  const apart = { ...mixed.config, fixtures: mixed.config.fixtures.map((f) => (f.id === "c0t2-c1t2" ? { ...f, mode: "off" } : f)) };
+  assert.deepEqual(titles({ ...mixed, config: apart }), ["Général", "Équipes 1", "Général à la moyenne"], "leur seul match est supprimé");
+  assert.deepEqual(titles(savedPlateau([2, 1, 1])), ["Général", "Équipes 1", "Général à la moyenne"]);
+  assert.deepEqual(titles(levelPlateau([2, 1, 1])), ["Général", "Équipes 1", "Général à la moyenne"], "une seule équipe 2 : aucun match entre équipes 2");
   assert.deepEqual(titles(levelPlateau([1, 1, 1])), [""]);
   const { excluded, tables } = plateauStandings(levelPlateau([2, 2, 1]));
   assert.deepEqual(excluded, [], "chaque rencontre compte à son niveau");
-  assert.deepEqual(tables.map(({ progress }) => progress), ["0 match sur 3 terminé.", "0 match sur 1 terminé.", "0 match sur 4 terminé."]);
+  assert.deepEqual(tables.map(({ progress }) => progress), ["0 match sur 4 terminé.", "0 match sur 3 terminé.", "0 match sur 1 terminé.", "0 match sur 4 terminé."]);
 });
 
-test("recapText et teamForm par niveau : « Équipes 2 » y est, une rencontre retirée et son score n'y sont pas", () => {
+test("recapText par niveau : « Équipes 2 » y est, une rencontre retirée et son score n'y sont pas", () => {
   const plateau = levelPlateau([2, 2, 1], { "c0t2-c1t2": { h1: validated(2, 1), h2: validated(0, 0) }, "c0t1-c1t2": { h1: validated(9, 9) } });
   const text = recapText(plateau, NOW);
   assert.match(text, /\n\nClassement « Équipes 2 »\nLe match est terminé\.\n1er Noisy-le-Grand 2 : 3 pts, 1 joué \(1 G, 0 N, 0 P\), essais 2-1, diff \+1\n2e Neuilly 2 : 0 pt/);
   assert.doesNotMatch(text, /9-9|Ne comptent|Noisy-le-Grand 1 – Neuilly 2/);
-  assert.equal(teamForm(plateau, "seconds").get("c0t2").join(), "won");
-  assert.equal(teamForm(plateau, "firsts").get("c0t2").join(), "");
   const cut = { ...plateau, config: { ...plateau.config, fixtures: plateau.config.fixtures.map((f) => (f.id === "c0t2-c1t2" ? { ...f, mode: "half1" } : f)) } };
   assert.match(recapText(cut, NOW), /Ne comptent ni dans « Équipes 1 », ni dans « Équipes 2 » :\nNoisy-le-Grand 2 – Neuilly 2 \(1re mi-temps seulement\)$/);
 });
@@ -923,13 +924,7 @@ test("plateauStandings : le demi-match n'est expliqué que s'il y en a un", () =
   const sec = { ...plateau, config: { ...plateau.config, fixtures: once } };
   const { halfMatchNote, matchSec, tables } = plateauStandings(sec);
   assert.deepEqual([halfMatchNote, matchSec], ["", true]);
-  assert.deepEqual(tables.map(({ progress }) => progress), ["0 match sur 3 terminé.", "0 match sur 8 terminé."]);
-});
-
-test("teamForm en match sec : les rencontres entre équipes 1 y figurent", () => {
-  const plateau = savedPlateau([1, 1, 1], undefined, { "c0t1-c1t1": { h1: validated(2, 1) } });
-  plateau.config.fixtures = plateau.config.fixtures.map((f) => ({ ...f, mode: "half1" }));
-  assert.deepEqual(Object.fromEntries(teamForm(plateau, "firsts")), { c0t1: ["won"], c1t1: ["lost"], c2t1: [] });
+  assert.deepEqual(tables.map(({ progress }) => progress), ["0 match sur 8 terminé.", "0 match sur 3 terminé.", "0 match sur 1 terminé.", "0 match sur 8 terminé."]);
 });
 
 test("recapText en match sec : un score par rencontre, aucune mi-temps", () => {
@@ -943,7 +938,7 @@ test("recapText en match sec : un score par rencontre, aucune mi-temps", () => {
   assert.match(text, /\nNoisy-le-Grand 1 – Neuilly 1 : 2-1\n/);
   assert.match(text, /\nNoisy-le-Grand 2 – Neuilly 2 : 1-0 en cours\n/);
   assert.match(text, /\nChamps – Neuilly 2 : à jouer\n/);
-  assert.match(text, /\n\n« Équipes 1 » ne compte que les matchs entre équipes 1\.$/);
+  assert.match(text, /\n\n« Équipes 1 » ne compte que les matchs entre équipes 1, « Équipes 2 » que ceux entre équipes 2\.$/);
   assert.doesNotMatch(text, /mi-temps|→|Ne comptent pas/);
 });
 

@@ -121,7 +121,7 @@ for (const viewport of SIZES) {
     await tab(page, "classement", ".standings");
     assert.deepEqual(await texts(page, "[data-scope=firsts] tbody tr"), ["1 Noisy-le-Grand 1 3 1 1 0 0 3 1 +2", "2 Neuilly 1 0 1 0 0 1 1 3 −2"]);
     assert.equal(await page.locator("[data-scope=all] tbody tr").count(), 4);
-    assert.match(await text(page, ".standing-head >> nth=0"), /Le match est terminé\./);
+    assert.match(await text(page, ".standing-head >> nth=1"), /Le match est terminé\./);
     await assertFits(page);
     await shot(page, `2-clubs-classement-${size}`, true);
 
@@ -135,7 +135,7 @@ for (const viewport of SIZES) {
     assert.match(recap, /^Plateau du \d\d\/\d\d\/\d{4} – Noisy-le-Grand, Neuilly\n/);
     assert.match(recap, /Classement « Équipes 1 »\nLe match est terminé\.\n1er Noisy-le-Grand 1 : 3 pts/);
     await page.emulateMedia({ media: "print" });
-    assert.equal(await page.locator(".print-standings table").count(), 2);
+    assert.equal(await page.locator(".print-standings table").count(), 4);
     assert.equal((await page.pdf({ preferCSSPageSize: true })).toString("latin1").match(/\/Type\s*\/Page\b/g).length, 1);
     await page.context().close();
   });
@@ -611,17 +611,15 @@ for (const viewport of SIZES) {
       await enterScore(page, match, a, b);
     }
     await tab(page, "classement", ".standings");
-    assert.deepEqual(await texts(page, ".standing-head h2"), ["Équipes 1", "Équipes 2", "Général à la moyenne"]);
+    assert.deepEqual(await texts(page, ".standing-head h2"), ["Général", "Équipes 1", "Équipes 2", "Général à la moyenne"]);
     assert.deepEqual((await texts(page, "[data-scope=seconds] tbody tr")).slice(0, 3), ["1 Noisy-le-Grand 2 4 2 1 1 0 4 2 +2", "2 Champs 2 1 1 0 1 0 1 1 0", "3 Neuilly 2 0 1 0 0 1 1 3 −2"]);
     assert.equal(await countOf(page, "[data-scope=seconds] tbody tr"), 5);
-    assert.match(await text(page, ".standing >> nth=1"), /2 matchs sur 10 terminés/);
-    const form = await page.getAttribute("[data-scope=seconds] tbody tr:first-child .form", "aria-label");
-    assert.deepEqual(form.split(", ").sort(), ["nul", "victoire"], "dans l'ordre des matchs, qui dépend de js/orders.js");
+    assert.match(await text(page, ".standing >> nth=2"), /2 matchs sur 10 terminés/);
     assert.doesNotMatch(await text(page, ".rules"), /Ne comptent/);
     await assertFits(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, `classement-complet-${size}`, true);
-    await showTop(page, ".standing >> nth=1");
+    await showTop(page, ".standing >> nth=2");
     await shot(page, `classement-${size}`);
 
     await tab(page, "resultats", ".results");
@@ -634,7 +632,7 @@ for (const viewport of SIZES) {
     const recap = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(recap, /Classement « Équipes 2 »\n2 matchs sur 10 terminés\.\n1er Noisy-le-Grand 2 : 4 pts, 2 joués/);
     await page.emulateMedia({ media: "print" });
-    assert.equal(await countOf(page, ".print-standings table"), 3);
+    assert.equal(await countOf(page, ".print-standings table"), 4);
     await page.setViewportSize({ width: 710, height: 1000 }); // la largeur utile d'une feuille A4
     if (viewport === SIZES[0]) await shot(page, "pdf", true);
     const pages = (await page.pdf({ preferCSSPageSize: true })).toString("latin1").match(/\/Type\s*\/Page\b/g).length;
@@ -683,7 +681,7 @@ for (const viewport of SIZES) {
     await page.fill("#first-name", "Camille");
     await page.keyboard.press("Enter");
     await tab(page, "classement", ".standings");
-    assert.deepEqual(await texts(page, ".standing-head h2"), ["Équipes 1", "Général à la moyenne"], "pas de tableau « Équipes 2 » pour une équipe sans adversaire");
+    assert.deepEqual(await texts(page, ".standing-head h2"), ["Général", "Équipes 1", "Général à la moyenne"], "pas de tableau « Équipes 2 » pour une équipe sans adversaire");
     await page.context().close();
   });
 }
@@ -920,8 +918,8 @@ test("par niveau sur un plateau commencé, deux téléphones : les scores entre 
   await until(() => countOf(paul.page, ".match-link"), 8);
   // Une rencontre retirée qui a un score : la saisie est refusée aussi.
   await tab(paul.page, "classement", ".standings");
-  assert.deepEqual(await texts(paul.page, ".standing-head h2"), ["Équipes 1", "Équipes 2", "Général à la moyenne"]);
-  assert.match(await text(paul.page, ".standing >> nth=2"), /0 match sur 4 terminé/);
+  assert.deepEqual(await texts(paul.page, ".standing-head h2"), ["Général", "Équipes 1", "Équipes 2", "Général à la moyenne"]);
+  assert.match(await text(paul.page, ".standing >> nth=3"), /0 match sur 4 terminé/);
 
   // La mise en place rouverte ne montre pas les rencontres gardées pour leur score.
   await openSetup(page, id);

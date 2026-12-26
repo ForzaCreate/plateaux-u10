@@ -2068,14 +2068,6 @@ main:has(.scoring) {
   width: 1.625rem;
 }
 
-.standing .form-cell {
-  padding-left: 11px;
-}
-
-.standing .col-form {
-  width: 3.5rem;
-}
-
 .standing .col-1 {
   width: 1.125rem;
 }
@@ -2089,7 +2081,7 @@ main:has(.scoring) {
 }
 
 .standing .col-average,
-.standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-rank + col + col {
+.standing :is([data-scope="total"], [data-scope="firsts"], [data-scope="seconds"]) .col-rank + col + col {
   width: 2.375rem;
 }
 
@@ -2139,41 +2131,6 @@ main:has(.scoring) {
   font-weight: 400;
 }
 
-/* Forme : un disque vert, un petit point gris ou un anneau rouge. Quatre par ligne, puis une seconde ligne. */
-.form {
-  display: grid;
-  grid-template-columns: repeat(4, 8px);
-  justify-content: end;
-  gap: 4px 2px;
-  direction: ltr;
-}
-
-.dot {
-  display: block;
-  width: 8px;
-  height: 8px;
-  overflow: visible;
-}
-
-.dot[data-outcome="won"] {
-  fill: #157a38;
-}
-
-.dot[data-outcome="drawn"] {
-  fill: #5b6678;
-}
-
-.dot[data-outcome="lost"] {
-  fill: none;
-  stroke: #c01122;
-  stroke-width: 2;
-}
-
-.rules .dot {
-  display: inline-block;
-  margin-right: 2px;
-}
-
 .standing thead .key {
   color: var(--ink);
   font-weight: 800;
@@ -2207,18 +2164,9 @@ main:has(.scoring) {
   margin-right: 6px;
 }
 
-/* Téléphone : le tableau va d'un bord à l'autre, les noms y gagnent leur place. « Général » a déjà la moyenne
-   en plus : la forme n'y tiendrait qu'en coupant les noms, elle s'affiche à partir de 740 px et sur le PDF. */
+/* Téléphone : le tableau va d'un bord à l'autre, les noms y gagnent leur place. */
 @media screen and (max-width: 739px) {
-  .standing [data-scope="all"] :is(.col-form, th:last-child, .form-cell) {
-    display: none;
-  }
-
-  .standing [data-scope="all"] :is(th, td):nth-last-child(2) {
-    padding-right: 6px;
-  }
-
-  .standing [data-scope="all"] tbody .key {
+  .standing tbody .key {
     font-size: 1.0625rem;
   }
 
@@ -2226,20 +2174,8 @@ main:has(.scoring) {
     font-stretch: 72%;
   }
 
-  .standing [data-scope="all"] .col-diff {
+  .standing .col-diff {
     width: 2.375rem;
-  }
-
-  .standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-1 {
-    width: 0.9375rem;
-  }
-
-  .standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-2 {
-    width: 1.3125rem;
-  }
-
-  .standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-diff {
-    width: 1.75rem;
   }
 
   .standing table {
@@ -2343,31 +2279,23 @@ main:has(.scoring) {
     width: 2.25rem;
   }
 
-  .standing table[data-hundreds]:is([data-scope="firsts"], [data-scope="seconds"]) .col-rank + col + col {
-    width: 1.75rem;
-  }
-
   .standing [data-hundreds] .standing-team {
     font-stretch: 62%;
   }
 }
 
-/* « Équipes 1 » et « Équipes 2 » ont la forme en plus ; avec des demi-matchs, les chiffres sont déjà plus petits. */
+/* Avec des demi-matchs, les chiffres sont déjà plus petits. */
 @media screen and (max-width: 389px) {
-  .standing table[data-hundreds]:is([data-halves], [data-scope="firsts"], [data-scope="seconds"])[data-scope] :is(.col-1, .col-2) + .col-2 {
+  .standing table[data-hundreds][data-halves][data-scope] :is(.col-1, .col-2) + .col-2 {
     width: 1.5rem;
   }
 
-  .standing table[data-hundreds]:is([data-halves], [data-scope="firsts"], [data-scope="seconds"])[data-scope] .col-diff {
+  .standing table[data-hundreds][data-halves][data-scope] .col-diff {
     width: 2.125rem;
   }
 }
 
 @media screen and (min-width: 740px) {
-  .standing .col-form {
-    width: 4.25rem;
-  }
-
   .standing .col-rank {
     width: 2.25rem;
   }
@@ -2382,7 +2310,7 @@ main:has(.scoring) {
 
   .standing .col-diff,
   .standing .col-average,
-  .standing :is([data-scope="firsts"], [data-scope="seconds"]) .col-rank + col + col {
+  .standing :is([data-scope="total"], [data-scope="firsts"], [data-scope="seconds"]) .col-rank + col + col {
     width: 3.5rem;
   }
 
@@ -2927,7 +2855,8 @@ main:has(.scoring) {
   }
 
   .standing tr,
-  .rules {
+  .rules > p,
+  .rules li {
     break-inside: avoid;
   }
 
@@ -2949,12 +2878,13 @@ main:has(.scoring) {
   }
 
   .standing .col-diff {
-    width: 1.875rem;
+    width: 2.25rem;
   }
 
-  /* « 2,5 » : le tableau général prend un peu de largeur à celui des équipes 1. */
-  .print-standings:has([data-halves]) {
-    grid-template-columns: minmax(0, 10fr) minmax(0, 11.5fr);
+  /* « 2,5 » : les généraux, à gauche, prennent un peu de largeur à « Équipes 1 ». Avec « Équipes 2 », il y en a un
+     de chaque côté. */
+  .print-standings:has([data-halves]):not(:has([data-scope="seconds"])) {
+    grid-template-columns: minmax(0, 11.5fr) minmax(0, 10fr);
   }
 
   .standing [data-halves] tbody td:not(.key) {
@@ -2978,7 +2908,7 @@ main:has(.scoring) {
   }
 
   .standing [data-hundreds] .col-diff {
-    width: 2.25rem;
+    width: 2.625rem;
   }
 
   .standing [data-hundreds] .standing-team {
@@ -3008,13 +2938,9 @@ main:has(.scoring) {
     line-height: 1.35;
   }
 
-  .standing:first-child + .standing + .rules {
+  /* Quatre tableaux : la règle du jeu passe dessous ; trois : elle est à droite du dernier. */
+  .print-standings:has([data-scope="seconds"]) .rules {
     grid-column: 1 / -1;
-  }
-
-  /* Par niveau : « Général » passe dessous, à gauche, et la règle du jeu à sa droite. */
-  .print-standings:has([data-scope="seconds"]):has([data-halves]) {
-    grid-template-columns: minmax(0, 11.5fr) minmax(0, 10fr);
   }
 
   .rules ul {
@@ -3081,19 +3007,5 @@ main:has(.scoring) {
 
   .sheet-notes .match-half {
     font-size: inherit;
-  }
-
-  .standing .col-form {
-    width: 3.625rem;
-  }
-
-  .dot {
-    width: 1.8mm;
-    height: 1.8mm;
-  }
-
-  .form {
-    grid-template-columns: repeat(4, 1.8mm);
-    gap: 0.4mm;
   }
 }

@@ -139,7 +139,7 @@ function duel(results, scope) {
 }
 const order = (rows) => rows.map((r) => r.team.id);
 
-for (const scope of ["firsts", "all"]) {
+for (const scope of ["firsts", "total", "all"]) {
   test(`départage ${scope} : différence d'essais avant essais marqués`, () => {
     const rows = duel({ A: [3, 0], B: [6, 4], C: [5, 4] }, scope);
     assert.deepEqual(order(rows), ["A", "B", "C"]);
@@ -170,7 +170,7 @@ test("all départage sur les valeurs par match, pas sur les totaux", () => {
   assert.deepEqual(rank([3, 1], [3, 1], [5, 3]), ["B", "A"]); // marqués/match 3 contre 5
 });
 
-for (const scope of ["firsts", "all"]) {
+for (const scope of ["firsts", "total", "all"]) {
   test(`${scope} : sans match, classé après toute équipe ayant joué, dans l'ordre de teams`, () => {
     const squad = ["z", "y", "A", "B"].map((id) => ({ id, isFirst: true }));
     const fixtures = [{ id: "AB", a: "A", b: "B", mode: "full" }];
@@ -283,4 +283,26 @@ test("2 clubs à deux équipes : « Équipes 1 » tient en deux lignes, un seul 
   const { all, firsts } = playAll([2, 2], "c0t1");
   assert.deepEqual(firsts, { c0t1: [1, 1, 0, 0, 3, 2, 0], c1t1: [1, 0, 0, 1, 0, 0, 2] });
   assert.deepEqual(all.c0t1, [2, 2, 0, 0, 6, 4, 0]);
+});
+
+test("total : toutes les équipes au total des points, une seule mi-temps vaut un demi-match", () => {
+  // A : deux victoires et une demi-victoire ; B : une victoire en un match, meilleure à la moyenne par la différence.
+  const squad = ["A", "B", "x", "y", "z"].map((id) => ({ id, isFirst: id === "A" }));
+  const list = [["A", "x", "full"], ["A", "y", "full"], ["A", "z", "half1"], ["B", "x", "full"], ["y", "z", "off"]].map(([a, b, mode]) => ({ id: a + b, a, b, mode }));
+  const sheet = {
+    Ax: { h1: done(1, 0), h2: done(0, 0) },
+    Ay: { h1: done(1, 0), h2: done(0, 0) },
+    Az: { h1: done(1, 0) },
+    Bx: { h1: done(4, 0), h2: done(1, 0) },
+    yz: { h1: done(9, 0), h2: done(9, 0) },
+  };
+  const rows = computeStandings(squad, list, sheet, "total");
+  assert.deepEqual(rows.map((r) => [r.team.id, r.played, r.won, r.pts, r.tf, r.ta]), [
+    ["A", 2.5, 2.5, 7.5, 3, 0],
+    ["B", 1, 1, 3, 5, 0],
+    ["y", 1, 0, 0, 0, 1],
+    ["z", 0.5, 0, 0, 0, 1],
+    ["x", 2, 0, 0, 0, 6],
+  ]);
+  assert.equal(computeStandings(squad, list, sheet, "all")[0].team.id, "B", "à la moyenne, B passe devant");
 });

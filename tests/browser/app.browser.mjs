@@ -158,7 +158,7 @@ for (const viewport of SIZES) {
     assert.deepEqual(await rowsOf(page, "[data-scope=firsts] tbody tr"), [
       "1 Noisy-le-Grand 1 3 1 1 0 0 3 2 +1",
       "2 Neuilly 1 0 1 0 0 1 2 3 −1",
-      "– Champs 0 0 0 0 0 0 0 0 –",
+      "– Champs 0 0 0 0 0 0 0 0",
     ]);
     assert.match((await rowsOf(page, "[data-scope=all] tbody tr"))[1], /^2 (Champs|Noisy-le-Grand 2) 1,00/); // le nul validé 0-0
     await assertColumns(page);
@@ -229,14 +229,16 @@ async function openSavedPlateau(page, { teams, names = ["Neuilly", "Champs"], te
 const textOf = async (page, selector) => (await page.locator(selector).innerText()).replace(/\s+/g, " ");
 const pageCount = (pdf) => pdf.toString("latin1").match(/\/Type\s*\/Page\b/g).length;
 
+const FOUR = ["total", "firsts", "seconds", "all"];
+
 for (const [name, options, expected] of [
-  ["en-cours-2-2-1", { teams: [2, 2, 1] }, { scopes: ["firsts", "all"], matches: 8, pages: 1 }],
-  ["termine-2-2-1", { teams: [2, 2, 1], finished: true }, { scopes: ["firsts", "all"], matches: 8, pages: 1 }],
+  ["en-cours-2-2-1", { teams: [2, 2, 1] }, { scopes: FOUR, matches: 8, pages: 1 }],
+  ["termine-2-2-1", { teams: [2, 2, 1], finished: true }, { scopes: FOUR, matches: 8, pages: 1 }],
   ["en-cours-1-1-1", { teams: [1, 1, 1], terrains: 1 }, { scopes: ["firsts"], matches: 3, pages: 1 }],
   ["termine-1-1-1", { teams: [1, 1, 1], terrains: 1, finished: true }, { scopes: ["firsts"], matches: 3, pages: 1 }],
-  ["termine-2-2-2-noms-longs", { teams: [2, 2, 2], finished: true, names: ["Rugby Club de Champs-sur-Marne", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"] }, { scopes: ["firsts", "all"], matches: 15, pages: 2 }],
-  ["en-cours-2-1-2-1", { teams: [2, 1, 2, 1], names: ["Neuilly", "Champs", "Torcy"] }, { scopes: ["firsts", "all"], matches: 13, pages: 2 }],
-  ["termine-2-2-2-2-2", { teams: [2, 2, 2, 2, 2], finished: true, names: ["Neuilly", "Champs", "Torcy", "Meaux"] }, { scopes: ["firsts", "all"], matches: 45, pages: 3 }],
+  ["termine-2-2-2-noms-longs", { teams: [2, 2, 2], finished: true, names: ["Rugby Club de Champs-sur-Marne", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"] }, { scopes: FOUR, matches: 15, pages: 2 }],
+  ["en-cours-2-1-2-1", { teams: [2, 1, 2, 1], names: ["Neuilly", "Champs", "Torcy"] }, { scopes: FOUR, matches: 13, pages: 2 }],
+  ["termine-2-2-2-2-2", { teams: [2, 2, 2, 2, 2], finished: true, names: ["Neuilly", "Champs", "Torcy", "Meaux"] }, { scopes: FOUR, matches: 45, pages: 3 }],
 ]) {
   test(`impression : nom, classements et tous les matchs, ${name}`, async () => {
     const page = await newPhone({ viewport: SIZES[0] });
@@ -261,9 +263,7 @@ for (const [name, options, expected] of [
     const clubs = ["Noisy-le-Grand", ...(options.names ?? ["Neuilly", "Champs"])].join(", ");
     assert.equal(await page.innerText(".print-only h1"), `Plateau du 24/12/2026 – ${clubs}`);
     assert.match(await textOf(page, ".print-only"), /Situation à \d{1,2} h \d\d le \d\d\/\d\d\/\d{4}/);
-    for (const scope of ["firsts", "all"]) {
-      assert.equal(await page.locator(`[data-scope=${scope}]:visible`).count(), expected.scopes.includes(scope) ? 1 : 0);
-    }
+    assert.deepEqual(await page.locator("[data-scope]:visible").evaluateAll((all) => all.map((table) => table.dataset.scope)), expected.scopes);
     assert.equal(await page.locator(".sheet:visible").count(), expected.matches);
     assert.deepEqual(inOrder, Array.from({ length: expected.matches }, (_, index) => `Match ${index + 1}`));
     assert.equal(await page.locator(".pending[data-state=live]:visible").count(), options.finished ? 0 : 1);
@@ -1062,9 +1062,9 @@ const LONG_NAMES = ["Champs-sur-Marne", "Rugby Club de Champs-sur-Marne", "Neuil
 for (const viewport of SIZES) {
   const size = `${viewport.width}x${viewport.height}`;
   for (const [name, options, rows] of [
-    ["en-cours", { teams: [2, 2, 1] }, [3, 5]],
-    ["termine", { teams: [2, 2, 1], finished: true }, [3, 5]],
-    ["5-clubs", { teams: [2, 2, 2, 2, 2], names: LONG_NAMES, finished: true }, [5, 10]],
+    ["en-cours", { teams: [2, 2, 1] }, [5, 3, 2, 5]],
+    ["termine", { teams: [2, 2, 1], finished: true }, [5, 3, 2, 5]],
+    ["5-clubs", { teams: [2, 2, 2, 2, 2], names: LONG_NAMES, finished: true }, [10, 5, 5, 10]],
   ]) {
     test(`classement façon presse, ${name}, ${size} : colonnes alignées, sans défilement`, async () => {
       const page = await newPhone({ viewport });
@@ -1075,18 +1075,18 @@ for (const viewport of SIZES) {
       await assertColumns(page);
       assert.deepEqual(await page.locator("table tbody").evaluateAll((all) => all.map((body) => body.rows.length)), rows);
       const headings = await rowsOf(page, "thead tr");
-      assert.deepEqual(headings, ["Rang Équipe Pts J G N P E+ E− Diff Forme", "Rang Équipe Moy. Pts J G N P E+ E− Diff"]);
+      assert.deepEqual(headings, [
+        "Rang Équipe Pts J G N P E+ E− Diff",
+        "Rang Équipe Pts J G N P E+ E− Diff",
+        "Rang Équipe Pts J G N P E+ E− Diff",
+        "Rang Équipe Moy. Pts J G N P E+ E− Diff",
+      ]);
+      assert.deepEqual(await rowsOf(page, ".standing-head h2"), ["Général", "Équipes 1", "Équipes 2", "Général à la moyenne"]);
       // Le numéro d'équipe reste lisible, même quand le nom du club est coupé.
       const hidden = await page.locator(".standing-team").evaluateAll((all) => all.filter((team) => team.scrollWidth > team.clientWidth).length);
       assert.equal(hidden, 0);
       const cut = await cutNames(page);
       assert.ok(!cut.includes("Noisy-le-Grand"), "« Noisy-le-Grand 2 » en entier");
-      // Forme : une pastille par match joué, dite aussi en toutes lettres.
-      for (const row of await page.locator("[data-scope=firsts] tbody tr").all()) {
-        const played = Number(await row.locator("td").nth(2).innerText());
-        assert.equal(await row.locator(".dot").count(), played);
-        if (played > 0) assert.equal((await row.locator(".form").getAttribute("aria-label")).split(", ").length, played);
-      }
       await shot(page, `classement-${name}-${size}`, true);
       await page.context().close();
     });
@@ -2061,18 +2061,6 @@ test("finitions : pas de défilement une fois tout validé, noms et totaux entie
       await assertFits(page);
       assert.deepEqual(await cutNames(page), [], `${screen}, ${size}`);
     }
-    // La forme ne touche pas la différence.
-    await page.goto(`${app.url}#/p/p1/classement`);
-    await page.waitForSelector(".form");
-    const gaps = await page.locator("[data-scope=firsts] tbody tr").evaluateAll((rows) =>
-      rows.map((row) => {
-        const cell = row.querySelector(".form-cell");
-        const range = document.createRange();
-        range.selectNodeContents(cell.previousElementSibling);
-        return cell.querySelector(".dot").getBoundingClientRect().left - range.getBoundingClientRect().right;
-      }),
-    );
-    assert.ok(Math.min(...gaps) >= 9, `forme collée à la différence, ${size} : ${gaps}`);
     await page.context().close();
   }
 });

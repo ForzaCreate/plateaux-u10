@@ -42,6 +42,7 @@ const perMatch = (row, key) => row[key] / row.played;
 export const COMPARE = {
   firsts: (p, q) => q.pts - p.pts || q.diff - p.diff || q.tf - p.tf || p.ta - q.ta,
   seconds: (p, q) => COMPARE.firsts(p, q),
+  total: (p, q) => COMPARE.firsts(p, q),
   all: (p, q) =>
     q.avg - p.avg ||
     perMatch(q, "diff") - perMatch(p, "diff") ||
@@ -50,17 +51,19 @@ export const COMPARE = {
 };
 
 // Les équipes de chaque classement.
-const IN_SCOPE = { firsts: (team) => team.isFirst, seconds: (team) => !team.isFirst, all: () => true };
+const IN_SCOPE = { firsts: (team) => team.isFirst, seconds: (team) => !team.isFirst, total: () => true, all: () => true };
+const COUNTS_HALVES = ["total", "all"]; // une seule mi-temps y compte, pour un demi-match
 
 // Vrai si la rencontre compte au classement « scope ». Pour « firsts » et « seconds » : une rencontre complète, ou
 // toute rencontre jouée en match sec (matchSec : voir isMatchSec), entre deux équipes de ce classement.
 export function countsFor(scope, { a, b, mode }, teams, matchSec = false) {
-  const isLongEnough = mode === "full" || (mode !== "off" && (matchSec || scope === "all"));
+  const isLongEnough = mode === "full" || (mode !== "off" && (matchSec || COUNTS_HALVES.includes(scope)));
   return isLongEnough && [a, b].every((id) => teams.some((team) => team.id === id && IN_SCOPE[scope](team)));
 }
 
 // scope « firsts » : équipes 1 et rencontres entre elles (voir countsFor) ;
-// scope « seconds » : de même pour les équipes 2, sur un plateau par niveau ;
+// scope « seconds » : de même pour les équipes 2 ;
+// scope « total » : toutes les équipes, classées au total des points ;
 // scope « all » : toutes les équipes, classées à la moyenne par match.
 // fixtures : toutes les rencontres du plateau, car le poids de chacune dépend du format.
 export function computeStandings(teams, fixtures, scores, scope) {
