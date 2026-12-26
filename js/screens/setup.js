@@ -1,7 +1,7 @@
 // Écran : mise en place d'un plateau.
 
 import { app, ignoreTaps, isOwner, show } from "../app.js";
-import { NOISY_COLORS, PALETTE, buildTeams, generateFixtures, isAcrossLevels, isByLevel, isPastOrder, orderFixtures } from "../fixtures.js";
+import { NOISY_COLORS, PALETTE, buildTeams, everyoneMeets, generateFixtures, isAcrossLevels, isByLevel, isOwnClub, isPastOrder, orderFixtures } from "../fixtures.js";
 import { isMatchSec } from "../standings.js";
 import { MAX_CLUBS, MIN_CLUBS, TERRAINS, applyConfig, hasClubConflict, newPlateau, teamRenumbering, validateClubs, withKeys, withoutClub } from "../state.js";
 import { CLUBS_CHANGED, createPlateau, randomId, saveConfig, userMessage } from "../store.js";
@@ -61,7 +61,7 @@ const PAIRINGS = [["toutes", `Toutes <span class="nowrap">les équipes</span>`],
 
 const screen = document.querySelector("#screen");
 
-// --- Brouillon : { clubs, terrains, sameClub, levels, halfMinutes, fixtures, adjusting, matchSec, notice, origins, startClubs, startFixtures, savedOrder, oldModes, hadShorts, handOrder, moved, beforeMoves, otherPairing, twoHalves } ---
+// --- Brouillon : { clubs, terrains, sameClub, levels, halfMinutes, fixtures, adjusting, matchSec, notice, origins, startClubs, startFixtures, savedOrder, oldRule, hadShorts, handOrder, moved, beforeMoves, otherPairing, twoHalves } ---
 // matchSec : le format, qui se lit dans les rencontres (voir isMatchSec) ; le brouillon ne le retient que pour ne pas
 // en changer pendant que toutes les rencontres sont supprimées. Il n'est pas enregistré.
 // startClubs, startFixtures : clubs et rencontres du plateau à l'ouverture de l'écran (absents pour un nouveau plateau) ; origins : pour
@@ -70,7 +70,7 @@ const screen = document.querySelector("#screen");
 // handOrder : l'ordre a été choisi à la main, ici ou (d'après isReordered, à l'ouverture) avant ; il est gardé quand les
 // équipes changent. moved : il l'a été ici, avec les flèches ; seul celui-là peut être dit perdu.
 // beforeMoves : { fixtures, handOrder } d'avant le premier déplacement, tant que moved est vrai.
-// oldModes : les durées du plateau datent d'une version qui proposait tout en « Complet » (voir hasOldModes).
+// oldRule : ce que la règle d'avant proposait autrement qu'aujourd'hui dans ce plateau (voir oldRuleOf).
 // hadShorts : le plateau enregistré, en aller-retour, a déjà des rencontres d'une seule mi-temps.
 // otherPairing : les rencontres de l'autre choix (« Toutes les équipes » ou « Par niveau »), telles qu'on les a quittées ;
 // absent dès qu'une rencontre a changé depuis.
@@ -106,7 +106,7 @@ export function draftFrom(plateau) {
     startClubs: plateau.config.clubs,
     startFixtures: plateau.config.fixtures,
   };
-  return { ...draft, savedOrder: true, handOrder: isReordered(draft), oldModes: hasOldModes(draft), hadShorts: !draft.matchSec && draft.fixtures.some(isShort) };
+  return { ...draft, savedOrder: true, handOrder: isReordered(draft), oldRule: oldRuleOf(draft), hadShorts: !draft.matchSec && draft.fixtures.some(isShort) };
 }
 
 const draftTeams = (draft) => buildTeams(validateClubs(draft.clubs).clubs);
@@ -129,21 +129,30 @@ const isReordered = (draft) => {
 // L'ordre d'un plateau enregistré ne change qu'avec ses équipes, ou à la demande (« Revenir à l'ordre proposé »).
 const keepsOrder = (draft) => draft.savedOrder || draft.handOrder;
 
-// Avant que chaque club à une équipe joue une seule mi-temps contre les équipes 2, seul 2 + 2 + 1 avait des demies.
-// Un plateau de cette époque n'en a aucune : ses « Complet » n'ont pas été choisis à la main.
-function hasOldModes(draft) {
-  const halves = proposedFixtures(draft).filter(isShort);
-  const isTwoTwoOne = draft.clubs.length === 3 && halves.length === 2 && draftTeams(draft).length === 5;
-  if (draft.matchSec || halves.length === 0 || isTwoTwoOne) return false;
-  const stored = halves.map(({ id }) => draft.fixtures.find((fixture) => fixture.id === id)?.mode);
-  return stored.includes("full") && stored.every((mode) => mode === "full" || mode === "off");
+// Jusqu'au 26 décembre 2026, dès trois clubs, chaque club à une équipe jouait une seule mi-temps contre chaque équipe 2, et
+// deux équipes d'un même club ne se rencontraient que sur demande. Dans un plateau de cette époque, ces demies et ces
+// absences n'ont pas été choisies à la main. Renvoie { halves: demies par rencontre, isOwnClubApart }.
+function oldRuleOf(draft) {
+  const proposed = new Map(proposedFixtures(draft).map(({ id, mode }) => [id, mode]));
+  const isAlone = (id) => draft.clubs[id[1]].teams === 1;
+  const isOwnClubApart = !draft.sameClub && !draft.fixtures.some(isOwnClub);
+  const wereShort = draft.fixtures.filter(({ id, a, b }) => draft.clubs.length > 2 && proposed.get(id) === "full" && isAlone(a) && b.endsWith("t2"));
+  // Une seule de ces rencontres en « Complet », et les autres demies ont pu être choisies à la main. Jusqu'à 4 équipes, le
+  // match absent entre équipes d'un club suffit à reconnaître un plateau d'avant.
+  const isOld = !draft.matchSec && ((isOwnClubApart && everyoneMeets(draftTeams(draft))) || wereShort.every(({ mode }) => mode !== "full"));
+  const halves = isOld ? wereShort.filter(isShort) : [];
+  return { halves: new Map(halves.map(({ id, mode }) => [id, mode])), isOwnClubApart };
 }
 
-// Ce que proposait l'appli qui a enregistré ce plateau : dans un format, les durées d'avant tout ajustement. Essayer le
-// match sec puis revenir à l'aller-retour rend ainsi le plateau tel qu'il était, sans demies nouvelles.
+// Ce que proposait l'appli qui a enregistré ce plateau : ce à quoi se compare un ajustement. Essayer un autre format puis
+// revenir rend ainsi le plateau tel qu'il était.
 function initialProposal(draft, matchSec = draft.matchSec) {
   const proposed = proposedFixtures(draft, matchSec);
-  return draft.oldModes && !matchSec ? proposed.map((fixture) => ({ ...fixture, mode: "full" })) : proposed;
+  if (!draft.oldRule) return proposed;
+  const { halves, isOwnClubApart } = draft.oldRule;
+  return proposed
+    .filter((fixture) => !isOwnClubApart || !isOwnClub(fixture))
+    .map((fixture) => (matchSec ? fixture : { ...fixture, mode: halves.get(fixture.id) ?? fixture.mode }));
 }
 
 const draftConfig = ({ clubs, terrains, sameClub, levels, halfMinutes, fixtures, origins, startClubs }) => ({
@@ -234,6 +243,12 @@ export function renderSetup(plateau) {
 // Sous le choix des rencontres : l'option qui va avec, ou ce que « Par niveau » veut dire pour ces équipes.
 function renderPairing(draft) {
   if (!isByLevel(draft)) {
+    if (everyoneMeets(draftTeams(draft))) {
+      // Un plateau d'avant cette règle garde ses rencontres : la phrase serait fausse.
+      if (draft.oldRule?.isOwnClubApart && draftTeams(draft).some((team) => !team.isFirst)) return "";
+      return `
+        <p class="hint" id="everyone-meets">Jusqu’à 4 équipes, tout le monde se rencontre, même les équipes d’un même club.</p>`;
+    }
     return `
         <label class="check">
           <input type="checkbox" id="same-club" data-action="toggleSameClub" ${draft.sameClub ? "checked" : ""} />
@@ -397,7 +412,7 @@ function renderFixture(fixture, draft, teams) {
 
 function pairingText(config) {
   if (isByLevel(config)) return ", rencontres par niveau";
-  return config.sameClub ? ", les équipes d’un même club se rencontrent" : "";
+  return config.fixtures.some((fixture) => fixture.mode !== "off" && isOwnClub(fixture)) ? ", les équipes d’un même club se rencontrent" : "";
 }
 
 function renderSetupReadOnly({ config }) {
@@ -443,13 +458,13 @@ function updateDraft(changes, { teamsChanged = false, removed = null, newHalves 
     const lengths = lengthNotices(draft, fixtures);
     if (lengths.length === 0 && newHalves && !draft.matchSec && fixtures.some(isShort)) lengths.push(NEW_HALVES);
     if (draft.twoHalves && removed !== null) draft.twoHalves = removeClubFrom(draft.twoHalves, removed);
-    Object.assign(draft, { fixtures, savedOrder: false, oldModes: false, notice: [lost && lostText, ...lengths].filter(Boolean).join(" ") });
+    Object.assign(draft, { fixtures, savedOrder: false, oldRule: null, notice: [lost && lostText, ...lengths].filter(Boolean).join(" ") });
   }
   if (draft.fixtures.some(({ mode }) => mode !== "off")) draft.matchSec = isMatchSec(draft.fixtures);
   redrawSetup();
 }
 
-const NEW_HALVES = "Un club à une équipe joue maintenant une seule mi-temps contre chaque équipe 2. « Ajuster les rencontres » permet de remettre « Complet ».";
+const NEW_HALVES = "Le club à une équipe joue maintenant une seule mi-temps contre chaque équipe 2. « Ajuster les rencontres » permet de remettre « Complet ».";
 
 // Les matchs du plateau enregistré que la règle, et non l'organisateur, joue sur une autre durée depuis que les équipes
 // changent. Rien en match sec : tout y dure une mi-temps.
@@ -464,7 +479,7 @@ function lengthNotices(draft, fixtures) {
   const matches = (n) => (n > 1 ? `${n}\u00a0matchs déjà prévus se jouent` : `${n}\u00a0match déjà prévu se joue`);
   const [shorter, longer] = [count("full", "half"), count("half", "full")];
   return [
-    shorter > 0 && `${matches(shorter)} maintenant en une seule mi-temps : un club à une équipe joue une seule mi-temps contre chaque équipe 2. « Ajuster les rencontres » permet de remettre « Complet ».`,
+    shorter > 0 && `${matches(shorter)} maintenant en une seule mi-temps : le club à une équipe joue une seule mi-temps contre chaque équipe 2. « Ajuster les rencontres » permet de remettre « Complet ».`,
     longer > 0 && `${matches(longer)} maintenant en « Complet », sur ${longer > 1 ? "leurs" : "ses"} deux mi-temps.`,
   ].filter(Boolean);
 }
@@ -478,7 +493,7 @@ function rearrange(changes) {
 
 function setMode({ fixture, value }) {
   const { draft } = app;
-  const proposed = proposedFixtures(draft).find(({ id }) => id === fixture);
+  const proposed = initialProposal(draft).find(({ id }) => id === fixture);
   const halfMode = proposed && fixtureChoice(proposed) === "half" ? proposed.mode : "half1";
   rearrange({ fixtures: setFixtureChoice(draft.fixtures, fixture, value, halfMode) });
 }
@@ -530,13 +545,13 @@ function setPairing({ value }) {
   if (levels === isByLevel(draft)) return;
   // Le bouton « Revenir à « Toutes les équipes » » disparaît : le focus et la place à l'écran passent à ce choix.
   document.getElementById(`pairing-${value}`).focus({ preventScroll: true });
-  const { fixtures, matchSec, savedOrder, oldModes, handOrder, moved, beforeMoves, otherPairing } = draft;
+  const { fixtures, matchSec, savedOrder, oldRule, handOrder, moved, beforeMoves, otherPairing } = draft;
   if (otherPairing) updateDraft({ levels, ...otherPairing });
   else {
     if (levels && hasLostItsLevels(draft)) draft.fixtures = fixtures.filter((fixture) => !isAcrossLevels(fixture));
     updateDraft({ levels }, { teamsChanged: true, newHalves: draft.startClubs && !draft.hadShorts, lostText: SET_ASIDE });
   }
-  draft.otherPairing = { fixtures, matchSec, savedOrder, oldModes, handOrder, moved, beforeMoves };
+  draft.otherPairing = { fixtures, matchSec, savedOrder, oldRule, handOrder, moved, beforeMoves };
 }
 
 const updateClub = (index, changes, options) =>
@@ -612,7 +627,7 @@ export const SETUP_ACTIONS = {
   setMode,
   moveFixture: moveMatch,
   reorderFixtures: () => updateDraft({ fixtures: arrangeFor(app.draft)(app.draft.fixtures), savedOrder: false, ...NOT_MOVED }),
-  resetFixtures: () => updateDraft({ fixtures: proposedFixtures(app.draft), savedOrder: false, oldModes: false, ...NOT_MOVED }),
+  resetFixtures: () => updateDraft({ fixtures: proposedFixtures(app.draft), savedOrder: false, oldRule: null, ...NOT_MOVED }),
 };
 
 // --- Enregistrement ---

@@ -77,7 +77,7 @@ function sortTeams(teams) {
 //   0. entre équipes 1 ;
 //   1. entre équipes 2 ;
 //   2. équipe 1 contre équipe 2 ;
-//   3. entre équipes d'un même club, si l'exception est cochée ;
+//   3. entre équipes d'un même club ;
 //   4. celles d'une seule mi-temps.
 function rank({ x, y, isHalf }) {
   if (isHalf) return 4;
@@ -129,6 +129,14 @@ export const isByLevel = ({ levels }) => levels === true;
 // Vrai si la rencontre oppose une équipe 1 à une équipe 2 (même club compris).
 export const isAcrossLevels = ({ a, b }) => a.slice(-2) !== b.slice(-2);
 
+// Jusqu'à ce nombre d'équipes, tout le monde se rencontre, même deux équipes d'un même club.
+const ALL_MEET = 4;
+
+export const everyoneMeets = (teams) => teams.length <= ALL_MEET;
+
+// Vrai pour deux équipes d'un même club.
+export const isOwnClub = ({ a, b }) => a.slice(0, 2) === b.slice(0, 2);
+
 // Qui rencontre qui, et pendant combien de temps, sans ordre particulier. Une nouvelle façon d'apparier les équipes
 // s'ajoute ici et dans DIMENSIONS (tools/orders.mjs).
 // matchSec : les mêmes rencontres, chacune d'une seule période. levels : par niveau (voir isByLevel) ; sameClub ne
@@ -136,15 +144,15 @@ export const isAcrossLevels = ({ a, b }) => a.slice(-2) !== b.slice(-2);
 export function pairFixtures(teams, { sameClub, matchSec = false, levels }) {
   const sorted = sortTeams(teams);
   const size = (club) => teams.filter((team) => team.club === club).length;
-  const clubs = [...new Set(sorted.map((team) => team.club))];
-  const singles = clubs.filter((club) => size(club) === 1);
-  const doubles = clubs.filter((club) => size(club) === 2);
+  const sizes = [...new Set(sorted.map((team) => team.club))].map(size);
+  const ownClubMeets = sameClub || everyoneMeets(teams);
+  const canMeet = isByLevel({ levels }) ? (x, y) => x.num === y.num : (x, y) => ownClubMeets || x.club !== y.club;
 
-  // À partir de trois clubs, l'équipe seule d'un club joue une seule mi-temps contre chaque équipe 2. Les deux séries
-  // alternent, d'une équipe 2 à la suivante comme d'un club à une équipe au suivant : chacune y a autant de demies.
-  const halfMode = (single, second) => ((singles.indexOf(single.club) + doubles.indexOf(second.club)) % 2 === 0 ? "half1" : "half2");
-  const canMeet = isByLevel({ levels }) ? (x, y) => x.num === y.num : (x, y) => sameClub || x.club !== y.club;
-  const isShort = (x, y) => clubs.length > 2 && x.num === 2 && size(y.club) === 1;
+  // Seul 2 + 2 + 1 a des rencontres d'une seule mi-temps : l'équipe seule y joue une rencontre de plus que les autres, et
+  // n'affronte chaque équipe 2 que dans une série. Si tout le monde se rencontre, chacun joue déjà autant.
+  const hasHalves = !ownClubMeets && sizes.join() === "2,2,1";
+  const isShort = (x, y) => hasHalves && x.num === 2 && size(y.club) === 1;
+  const halfMode = (second) => (second.club === sorted[0].club ? "half1" : "half2");
 
   return sorted.flatMap((x, index) =>
     sorted
@@ -154,7 +162,7 @@ export function pairFixtures(teams, { sameClub, matchSec = false, levels }) {
         // L'équipe unique d'un club est toujours « a ».
         const isSingle = size(y.club) === 1;
         const [a, b] = isSingle && size(x.club) !== 1 ? [y.id, x.id] : [x.id, y.id];
-        const mode = matchSec ? "half1" : isShort(x, y) ? halfMode(y, x) : "full";
+        const mode = matchSec ? "half1" : isShort(x, y) ? halfMode(x) : "full";
         return { id: `${a}-${b}`, a, b, mode };
       }),
   );

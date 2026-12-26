@@ -351,6 +351,6 @@ test("rencontres supprimées à la fin de la liste ; tout supprimé ou aucune re
   const off = (fixture) => ({ ...fixture, mode: "off" });
   const [first, ...others] = fixtures;
   assert.equal(orderFixtures([off(first), ...others], teams, 2).at(-1).id, first.id);
-  assert.equal(orderFixtures(fixtures.map(off), teams, 2).length, 4);
+  assert.equal(orderFixtures(fixtures.map(off), teams, 2).length, 6);
   assert.deepEqual(orderFixtures([], teams, 2), []);
 });

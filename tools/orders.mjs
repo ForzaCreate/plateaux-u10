@@ -138,13 +138,15 @@ async function searchAll(boards) {
 
 const TABLE = new URL("../js/orders.js", import.meta.url);
 
-// orders : les ordres trouvés ; un plateau absent garde sa ligne.
+// orders : les ordres trouvés ; un plateau absent garde le sien.
 function writeTable(boards, orders) {
-  const kept = new Map([...readFileSync(TABLE, "utf8").matchAll(/^  "(\w+)": .*$/gm)].map(([line, key]) => [key, line]));
+  const kept = new Map([...readFileSync(TABLE, "utf8").matchAll(/^  "(\w+)": "(\w+)",.*?(prouvé)?$/gm)].map(([, key, order, proven]) => [key, { order, isProven: Boolean(proven) }]));
   const missing = boards.filter(({ key }) => !orders.has(key) && !kept.has(key)).map(({ label }) => `"${label}"`);
   if (missing.length > 0) throw new Error(`Rien n'est écrit : ces plateaux n'ont pas encore d'ordre dans js/orders.js, nommez-les aussi : ${missing.join(" ")}`);
-  const lineOf = ({ key, label }) => `  "${key}": "${orders.get(key).order}", // ${label}${orders.get(key).isProven ? ", prouvé" : ""}`;
-  const lines = boards.map((board) => (orders.has(board.key) ? lineOf(board) : kept.get(board.key)));
+  const lines = boards.map(({ key, label }) => {
+    const { order, isProven } = orders.get(key) ?? kept.get(key);
+    return `  "${key}": "${order}", // ${label}${isProven ? ", prouvé" : ""}`;
+  });
   const text = `// Généré par tools/orders.mjs (npm run orders) : ne pas modifier à la main.
 // Le meilleur ordre trouvé pour chaque plateau proposé par défaut : son repère (boardKey, ordering.js), puis une lettre
 // par rencontre (encodeOrder). « prouvé » : tous les ordres ont été essayés.

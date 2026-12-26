@@ -471,6 +471,7 @@ test("ajouter et retirer des clubs : couleurs libres, focus, noms, ajustements g
   const colors = await page.locator(".swatch[aria-pressed=true]").evaluateAll((all) => all.map((swatch) => swatch.dataset.value));
   assert.equal(new Set(colors).size, 4);
   assert.equal(await page.getAttribute("#mode-c0t1-c1t1-off", "aria-pressed"), "true");
+  await page.click("#terrains-3");
   assert.doesNotMatch(await page.innerText("#preview"), /C’est beaucoup/);
   await page.click("#terrains-1");
   assert.match(await page.innerText("#preview"), /\d+ rotations par série\s+C’est beaucoup/);
@@ -497,14 +498,14 @@ for (const viewport of SIZES) {
   test(`parcours complet à 4 clubs, 2+1+2+1 sur 2 terrains, ${size}`, async () => {
     const page = await newPhone({ viewport, permissions: ["clipboard-read", "clipboard-write"] });
     await fillFourClubs(page);
-    assert.equal(await page.innerText(".rotation-count"), "6 rotations par série");
+    assert.equal(await page.innerText(".rotation-count"), "7 rotations par série");
     assert.doesNotMatch(await page.innerText("#preview"), /C’est beaucoup/);
     await assertFits(page);
     await shot(page, `mise-en-place-4-clubs-${size}`, true);
     await launchPlateau(page, "Camille");
     await assertFits(page);
     assert.match(await page.innerText(".plateau-title"), /Noisy-le-Grand, Neuilly, Champs, Torcy$/i);
-    assert.equal(await page.locator(".match-link").count(), 22); // 9 matchs complets, 4 demies
+    assert.equal(await page.locator(".match-link").count(), 26); // 13 matchs complets
 
     await enterScore(page, "c0t1-c2t1-h1", 2, 1);
     await enterScore(page, "c0t1-c2t1-h2", 1, 1);
@@ -2357,7 +2358,7 @@ test("changer de format avec des scores : la confirmation dit ce qui est gardé 
     ["le score du match devient celui de la 1re mi-temps.", "2 scores de mi-temps déjà enregistrés reviennent.", "1 match terminé ne comptera de nouveau au classement qu’une fois ses deux mi-temps validées."],
     /ressaisir/,
   );
-  assert.match(await mainText(page), /4 mi-temps validées sur 22/, "les 2es mi-temps sont revenues");
+  assert.match(await mainText(page), /4 mi-temps validées sur 26/, "les 2es mi-temps sont revenues");
 });
 
 // Ouvre la mise en place du plateau de la page, la change, et rend le texte de la confirmation.

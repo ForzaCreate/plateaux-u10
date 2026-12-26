@@ -52,15 +52,12 @@ test("2+2+1 sur 2 terrains : 4 rotations par série, la rencontre d'une mi-temps
   assert.deepEqual(scheduleRotations(s.serie2, fx, 2), [...common, ["c2t1-c1t2"]]);
 });
 
-test("2+2+1 avec l'exception, 2 terrains : la rencontre d'une mi-temps reste dans la dernière rotation", () => {
+test("2+2+1 avec l'exception, 2 terrains : 5 rotations dans chaque série, tout en matchs complets", () => {
   const { teams } = plateau(2, 2, 1);
   const fx = generateFixtures(teams, { sameClub: true });
   const { serie1, serie2 } = buildSeries(fx);
-  for (const [serie, half] of [[serie1, "c2t1-c0t2"], [serie2, "c2t1-c1t2"]]) {
-    const rotations = scheduleRotations(serie, fx, 2);
-    assert.equal(rotations.length, 5);
-    assert.ok(rotations.at(-1).includes(half));
-  }
+  assert.deepEqual(serie1, serie2);
+  assert.equal(scheduleRotations(serie1, fx, 2).length, 5);
 });
 
 test("restingTeams : équipes absentes de la rotation, dans l'ordre des équipes", () => {
@@ -73,7 +70,7 @@ test("restingTeams : équipes absentes de la rotation, dans l'ordre des équipes
 });
 
 test("4 et 5 clubs, 2 terrains : aucune équipe deux fois dans une rotation, tout est placé une fois", () => {
-  for (const [sizes, rotations] of [[[1, 1, 1, 1], 3], [[2, 1, 2, 1], 6], [[2, 2, 2, 2], 12], [[1, 1, 1, 1, 1], 5], [[2, 2, 2, 2, 2], 20]]) {
+  for (const [sizes, rotations] of [[[1, 1, 1, 1], 3], [[2, 1, 2, 1], 7], [[2, 2, 2, 2], 12], [[1, 1, 1, 1, 1], 5], [[2, 2, 2, 2, 2], 20]]) {
     const teams = buildTeams(sizes.map((count, i) => ({ name: `Club ${i + 1}`, teams: count, color: "#00f" })));
     for (const sameClub of [false, true]) {
       const fx = generateFixtures(teams, { sameClub });

@@ -102,14 +102,14 @@ for (const viewport of SIZES) {
     assert.equal(await page.locator(".club").count(), 2);
     assert.equal(await page.locator("[data-action=removeClub]").count(), 0, "deux clubs au moins");
     assert.equal(await page.locator("#add-club").count(), 1);
-    assert.equal(await text(page, ".rotation-count"), "2 rotations par série");
+    assert.equal(await text(page, ".rotation-count"), "3 rotations par série");
     await assertFits(page);
     await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
     await shot(page, `2-clubs-mise-en-place-${size}`, true);
 
     await launch(page);
     assert.match(await text(page, ".plateau-title"), /^Plateau du [\d/]+ – Noisy-le-Grand, Neuilly$/i);
-    assert.equal(await page.locator(".rotation").count(), 4);
+    assert.equal(await page.locator(".rotation").count(), 6);
     assert.equal(await page.locator(".resting").count(), 0, "personne au repos");
     await assertFits(page);
     await shot(page, `2-clubs-matchs-${size}`, true);
@@ -126,7 +126,7 @@ for (const viewport of SIZES) {
     await shot(page, `2-clubs-classement-${size}`, true);
 
     await tab(page, "resultats", ".results");
-    assert.equal(await page.locator(".sheet").count(), 4);
+    assert.equal(await page.locator(".sheet").count(), 6);
     await assertFits(page);
     await pause(page);
     await page.click("#copy-recap");
@@ -161,7 +161,7 @@ for (const viewport of SIZES) {
     await page.context().close();
   });
 
-  test(`3 terrains : mise en place, matchs empilés et terrain libre, ${size}`, async () => {
+  test(`3 terrains : mise en place, matchs empilés, ${size}`, async () => {
     const page = await newPhone({ viewport });
     await openNew(page);
     assert.equal(await page.getAttribute("#terrains-2", "aria-pressed"), "true", "deux terrains par défaut");
@@ -184,8 +184,7 @@ for (const viewport of SIZES) {
     await launch(page);
     const current = await texts(page, ".rotation.is-current .match-head span:first-child");
     assert.deepEqual(current, ["Terrain 1", "Terrain 2", "Terrain 3"]);
-    assert.ok((await texts(page, ".match-free")).every((free) => free === "Terrain 3 libre"));
-    assert.ok((await page.locator(".match-free").count()) > 0);
+    assert.equal(await page.locator(".match-free").count(), 0, "18 rencontres en 6 rotations : trois à la fois");
     // Rien ne se chevauche, chaque nom se lit en entier ou presque.
     const cut = await page.locator(".team-name").evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth + 1).map((name) => name.textContent));
     assert.deepEqual([...new Set(cut)], []);
@@ -386,13 +385,13 @@ test("plateau de la version précédente jamais ajusté : ses équipes changent,
   await page.click("#add-club");
   await pause(page);
   assert.doesNotMatch((await status()).join(), /ajustements/);
-  await isShortest(11);
+  await isShortest(13);
   await page.click("#remove-club-4");
   await pause(page);
-  assert.match((await status()).join(), /^3\smatchs déjà prévus se jouent maintenant en une seule mi-temps/);
+  assert.equal((await status()).join(), "");
   await page.click("#same-club");
-  assert.match((await status()).join(), /^3\smatchs déjà prévus se jouent maintenant en une seule mi-temps/);
-  await isShortest(10);
+  assert.equal((await status()).join(), "");
+  await isShortest(11);
   await page.click("#same-club");
   await isShortest(9);
 
@@ -402,7 +401,7 @@ test("plateau de la version précédente jamais ajusté : ses équipes changent,
   await pause(page);
   await page.click("#remove-club-1");
   await pause(page);
-  assert.doesNotMatch((await status()).join(), /ajustements/);
+  assert.match((await status()).join(), /^2\smatchs déjà prévus se jouent maintenant en une seule mi-temps/);
   await isShortest(4);
   await page.context().close();
 });
@@ -415,38 +414,99 @@ test("plateau de la version précédente : essayer le match sec puis revenir le 
   assert.deepEqual(await orderOf(page), OLD_FOUR_CLUBS);
   assert.equal(await page.locator(".fixture:not([data-mode=full])").count(), 0, "aucune demie nouvelle");
   assert.equal(await page.locator(".actionbar [role=status]").count(), 0);
-  // Enregistré en match sec, le plateau ne dit plus quelles étaient ses durées : les demies proposées sont annoncées.
-  await page.click("#format-match-sec");
-  await page.click("[type=submit]");
-  await page.waitForSelector(".matches");
-  await openSetup(page, "essai");
+  await page.context().close();
+});
+
+test("2+2+1 enregistré en match sec, puis en aller-retour : les demies proposées sont annoncées", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await openSetup(page, await savePlateau(page, [2, 2, 1], { matchSec: true }));
   await page.click("#format-aller-retour");
-  assert.equal(await page.locator(".fixture[data-mode=half]").count(), 3);
+  assert.equal(await page.locator(".fixture[data-mode=half]").count(), 2);
   assert.match(await text(page, ".actionbar [role=status]"), /une seule mi-temps contre chaque équipe 2/);
   await assertFits(page);
   await page.context().close();
 });
 
-test("plateau d'une version précédente, tout en « Complet » : gardé tel quel, les demies arrivent quand les équipes changent", async () => {
+test("plateau 2+1+1 d'une version précédente, avec des demies et sans match entre équipes du club : gardé tel quel", async () => {
   const page = await newPhone({ viewport: SIZES[0] });
-  const id = await savePlateau(page, [2, 1, 1], { fixtures: (list) => list.map((fixture) => ({ ...fixture, mode: "full" })) });
-  await openSetup(page, id);
-  assert.equal(await page.locator(".match-half").count(), 0, "rien ne change à l'ouverture");
+  const halves = { "c1t1-c0t2": "half1", "c2t1-c0t2": "half2" };
+  const old = (list) => list.filter(({ id }) => id !== "c0t1-c0t2").map((fixture) => ({ ...fixture, mode: halves[fixture.id] ?? "full" }));
+  const count = (selector) => page.locator(selector).count();
+  const open = async () => {
+    await openSetup(page, await savePlateau(page, [2, 1, 1], { fixtures: old }));
+    await page.reload();
+    await page.waitForSelector("#setup");
+    await pause(page);
+  };
+  const shape = async () => [await count(".fixture"), await count(".fixture[data-mode=half]")];
+  const status = async () => (await texts(page, ".actionbar [role=status]")).join(" ");
+  // Ces demies viennent de l'ancienne règle, pas de l'organisateur : elles suivent la règle d'aujourd'hui.
+  await open();
+  await page.click("#teams-1-2");
+  assert.deepEqual(await shape(), [8, 2]);
+  await page.click("#teams-2-2");
+  assert.deepEqual(await shape(), [12, 0]);
+  await open();
+  await page.click("#remove-club-2");
+  await pause(page);
+  assert.deepEqual(await shape(), [3, 0]);
+  assert.doesNotMatch(await status(), /ajustements/);
+  await open();
+  await page.click("#pairing-par-niveau");
+  assert.doesNotMatch(await status(), /ajustements/);
+  await page.click("#pairing-toutes");
+  assert.deepEqual(await shape(), [5, 2], "revenir aussitôt rend le plateau tel qu'il était");
+  await open();
+  const order = await orderOf(page);
+  await page.click("#format-match-sec");
+  assert.equal(await status(), "");
+  await page.click("#format-aller-retour");
+  assert.deepEqual([await shape(), await orderOf(page), await status()], [[5, 2], order, ""]);
+  // Un « Complet » remis à la main reste, lui, un choix.
   await page.click("#adjust-summary");
-  await page.click("#mode-c1t1-c0t1-off");
+  await page.click("#mode-c2t1-c0t2-full");
+  await page.click("#mode-c2t1-c0t2-half");
+  assert.equal(await text(page, ".fixture:has(#mode-c2t1-c0t2-half) .fixture-note"), "Deuxième série seulement", "la demie revient dans sa série");
+  await page.click("#mode-c1t1-c0t2-full");
+  await page.click("#teams-2-2");
+  assert.equal(await page.getAttribute("#mode-c1t1-c0t2-full", "aria-pressed"), "true");
+  await open();
+  assert.equal(await count("#everyone-meets"), 0, "ce plateau n'a pas de match entre équipes du club");
+  assert.deepEqual([await count(".fixture"), await count(".fixture[data-mode=half]")], [5, 2], "rien ne change à l'ouverture");
+  assert.equal(await count(".actionbar [role=status]"), 0);
+  await page.click("#adjust-summary");
+  await page.click("#reset");
+  assert.deepEqual([await count(".fixture"), await count(".fixture[data-mode=full]")], [6, 6], "la proposition d'aujourd'hui, à la demande");
+  await page.context().close();
+});
+
+test("plateau d'aujourd'hui, une rencontre réduite à la main contre une équipe 2 : ce choix reste quand les équipes changent", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  const reduce = (list) => list.map((fixture) => (fixture.id === "c3t1-c0t2" ? { ...fixture, mode: "half1" } : fixture));
+  await openSetup(page, await savePlateau(page, [2, 2, 2, 1], { fixtures: reduce }));
   await page.click("#add-club");
   await pause(page);
-  assert.match(await text(page, ".actionbar [role=status]"), /une seule mi-temps contre chaque équipe 2/);
-  const halves = () => page.locator(".fixture[data-mode=half]").count();
-  assert.equal(await halves(), 3);
-  assert.equal(await page.getAttribute("#mode-c1t1-c0t1-off", "aria-pressed"), "true", "l'ajustement à la main reste");
-  // Un « Complet » choisi maintenant est un choix : il survit au changement suivant.
-  await page.click("#mode-c1t1-c0t2-full");
-  await page.click("#remove-club-3");
-  await pause(page);
-  assert.equal(await page.getAttribute("#mode-c1t1-c0t2-full", "aria-pressed"), "true");
-  assert.equal(await halves(), 1);
-  assert.match(await text(page, ".actionbar [role=status]"), /^1 match déjà prévu se joue maintenant en une seule mi-temps/, "différent du plateau enregistré");
+  assert.equal(await page.getAttribute("#mode-c3t1-c0t2-half", "aria-pressed"), "true");
+  assert.equal(await page.locator(".fixture[data-mode=half]").count(), 1);
+  await page.context().close();
+});
+
+test("jusqu'à 4 équipes, tout le monde se rencontre : l'écran le dit ; à 5, l'option du club revient", async () => {
+  const page = await newPhone({ viewport: SIZES[1] });
+  await openNew(page);
+  const count = (selector) => page.locator(selector).count();
+  assert.deepEqual([await count("#everyone-meets"), await count("#same-club"), await count(".fixture"), await count(".fixture[data-mode=full]")], [1, 0, 6, 6]);
+  assert.equal(await text(page, ".rotation-count"), "3 rotations par série");
+  await assertFits(page);
+  await page.locator("#everyone-meets").evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await shot(page, "tout-le-monde-360x600");
+  await page.click("#teams-1-2");
+  assert.deepEqual([await count("#everyone-meets"), await count("#same-club"), await count(".fixture"), await count(".fixture[data-mode=half]")], [0, 1, 8, 2]);
+  await page.click("#same-club");
+  assert.deepEqual([await count(".fixture"), await count(".fixture[data-mode=full]")], [10, 10]);
+  await page.click("#same-club");
+  await page.click("#teams-2-2");
+  assert.deepEqual([await count(".fixture"), await count(".fixture[data-mode=full]")], [12, 12]);
   await page.context().close();
 });
 
@@ -491,18 +551,15 @@ test("plateau enregistré, équipes changées : l'écran dit combien de matchs c
     await page.waitForSelector("#setup");
     await pause(page);
   };
-  await open([2, 1]);
-  await page.click("#add-club");
-  await pause(page);
+  await open([2, 1, 1]);
+  await page.click("#teams-1-2");
   assert.match(await statusOf(page), /^1 match déjà prévu se joue maintenant en une seule mi-temps/);
   await assertFits(page);
-  await page.click("#remove-club-2");
-  await pause(page);
+  await page.click("#teams-1-1");
   assert.equal(await statusOf(page), "", "comme le plateau enregistré");
 
-  await open([2, 1, 1]);
-  await page.click("#remove-club-2");
-  await pause(page);
+  await open([2, 2, 1]);
+  await page.click("#teams-1-1");
   assert.match(await statusOf(page), /^1 match déjà prévu se joue maintenant en «\s?Complet\s?», sur ses deux mi-temps\.$/);
 
   await open([2, 2, 2], { fixtures: (list) => list.map((fixture) => ({ ...fixture, mode: "full" })) });
@@ -513,27 +570,25 @@ test("plateau enregistré, équipes changées : l'écran dit combien de matchs c
 
 test("matchs commencés dont la durée change : la confirmation nomme les scores qui ne comptent plus, puis ceux qui reviennent", async () => {
   const page = await newPhone({ viewport: SIZES[1] });
-  await savePlateau(page, [2, 1]);
+  await savePlateau(page, [2, 1, 1]);
   await page.goto(`${app.url}#/p/essai/matchs`);
   await page.waitForSelector(".matches");
-  await enterScore(page, "c1t1-c0t2-h1", 2, 0);
-  await enterScore(page, "c1t1-c0t2-h2", 0, 1);
+  await enterScore(page, "c2t1-c0t2-h1", 2, 0);
+  await enterScore(page, "c2t1-c0t2-h2", 0, 1);
   await openSetup(page, "essai");
-  await page.click("#add-club");
-  await pause(page);
+  await page.click("#teams-1-2");
   await page.click("[type=submit]");
   await page.waitForSelector("#dialog[open]");
-  assert.deepEqual(await texts(page, ".lost-scores li"), ["Neuilly – Noisy-le-Grand 2 : une seule mi-temps le score 0 – 1 ne compte plus"]);
+  assert.deepEqual(await texts(page, ".lost-scores li"), ["Champs – Noisy-le-Grand 2 : une seule mi-temps le score 0 – 1 ne compte plus"]);
   await assertFits(page);
   await shot(page, "duree-changee-360x600");
   await answer(page, "confirm");
   await page.waitForSelector(".matches");
   await openSetup(page, "essai");
-  await page.click("#remove-club-2");
-  await pause(page);
+  await page.click("#teams-1-1");
   await page.click("[type=submit]");
   await page.waitForSelector("#dialog[open]");
-  assert.deepEqual(await texts(page, ".lost-scores li"), ["Neuilly – Noisy-le-Grand 2 : deux mi-temps le score 0 – 1 compte de nouveau"]);
+  assert.deepEqual(await texts(page, ".lost-scores li"), ["Champs – Noisy-le-Grand 2 : deux mi-temps le score 0 – 1 compte de nouveau"]);
   assert.doesNotMatch(await text(page, "#dialog"), /revient\./);
   await answer(page, "confirm");
   await page.waitForSelector(".matches");
@@ -663,7 +718,7 @@ for (const viewport of SIZES) {
     assert.equal(await page.evaluate(() => document.activeElement.id), "pairing-toutes", "le focus ne se perd pas avec le bouton");
     assert.ok(Math.abs((await place()) - before) <= 1, "l'écran ne bouge pas");
     assert.equal(await countOf(page, "#lone-second"), 0);
-    assert.equal(await countOf(page, ".fixture"), 5);
+    assert.equal(await countOf(page, ".fixture"), 6);
 
     // Le nom tapé ensuite suit dans la phrase ; une seconde équipe 2 la retire.
     await page.click("#pairing-par-niveau");
@@ -816,7 +871,6 @@ test("rencontre déplacée : gardée même si l'ordre obtenu est celui que l'app
     await page.click("#teams-1-2");
     await page.fill("#name-1", "Neuilly");
     await page.fill("#name-2", "Champs");
-    await page.click("#same-club");
     await page.click("#terrains-1");
     await page.click("#adjust-summary");
     return orderOf(page);

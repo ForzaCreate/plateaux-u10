@@ -169,7 +169,7 @@ test("applyConfig : un quatrième club ne touche pas aux scores", () => {
   const p = withScores({ "c0t1-c1t1": { h1: half(2, 1) }, "c2t1-c0t2": { h1: half(1, 0) } });
   const next = applyConfig(p, { ...base, clubs: five.slice(0, 4) });
   assert.deepEqual(next.scores, p.scores);
-  assert.deepEqual([modeOf(next, "c2t1-c0t2"), modeOf(next, "c3t1-c0t2")], ["half1", "half2"]);
+  assert.deepEqual([modeOf(next, "c2t1-c0t2"), modeOf(next, "c3t1-c0t2")], ["full", "full"]);
   assert.ok(isValidPlateau(next));
 });
 
@@ -237,7 +237,7 @@ test("club 2 retiré de trois clubs : les scores du club 3 le suivent, ceux du c
   const p = withScores({ "c2t1-c0t1": { h1: half(3, 1) }, "c0t1-c1t1": { h1: half(9, 9) }, "c2t1-c1t1": { h2: half(8, 8) }, "c2t1-c0t2": { h1: half(1, 0) } });
   const next = applyConfig(p, withoutNeuilly);
   assert.deepEqual(next.scores, { "c1t1-c0t1": { h1: half(3, 1) }, "c1t1-c0t2": { h1: half(1, 0) } });
-  assert.deepEqual(next.config.fixtures.map((f) => `${f.id}:${f.mode}`).sort(), ["c1t1-c0t1:full", "c1t1-c0t2:full"]);
+  assert.deepEqual(next.config.fixtures.map((f) => `${f.id}:${f.mode}`).sort(), ["c0t1-c0t2:full", "c1t1-c0t1:full", "c1t1-c0t2:full"]);
   assert.ok(isValidPlateau(next));
   assert.deepEqual(applyConfig(next, withoutNeuilly), next, "envoyé deux fois");
 });

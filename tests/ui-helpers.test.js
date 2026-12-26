@@ -135,10 +135,11 @@ test("carryAdjustments : sans ordre choisi à la main, les rencontres restantes 
 });
 
 test("carryAdjustments : un « Complet » choisi contre une équipe 2 reste, les demies proposées suivent la proposition", () => {
-  const before = propose([2, 1, 1]);
-  const chosen = setFixtureChoice(before, "c1t1-c0t2", "full");
-  const { fixtures: kept, lost } = carryAdjustments(chosen, before, propose([2, 1, 1], true));
-  assert.deepEqual([kept, lost], [setFixtureChoice(propose([2, 1, 1], true), "c1t1-c0t2", "full"), false]);
+  const swap = { half1: "half2", half2: "half1" };
+  const after = fixtures.map((fixture) => ({ ...fixture, mode: swap[fixture.mode] ?? fixture.mode }));
+  const chosen = setFixtureChoice(fixtures, "c2t1-c0t2", "full");
+  const { fixtures: kept, lost } = carryAdjustments(chosen, fixtures, after);
+  assert.deepEqual([kept, lost], [setFixtureChoice(after, "c2t1-c0t2", "full"), false]);
 });
 
 test("setFixtureChoice : une mi-temps à la main se joue en première série", () => {
@@ -181,7 +182,7 @@ test("carryAdjustments : un mode choisi à la main survit, même si la rencontre
 
 test("carryAdjustments : l'ordre choisi survit, les nouvelles rencontres suivent leur voisine proposée", () => {
   const adjusted = moveFixture(fixtures, "c0t1-c1t2", -1);
-  const after = propose([2, 2, 1], true);
+  const after = propose([2, 2, 1], true).map((fixture) => ({ ...fixture, mode: fixtures.find(({ id }) => id === fixture.id)?.mode ?? "full" }));
   const { fixtures: kept, lost } = carryAdjustments(adjusted, fixtures, after);
   const added = ["c0t1-c0t2:full", "c1t1-c1t2:full"];
   assert.deepEqual(modes(kept).filter((text) => !added.includes(text)), modes(adjusted));
@@ -206,7 +207,7 @@ test("carryAdjustments : malgré un ordre choisi, une mi-temps qui vient d'être
   assert.deepEqual(modes(carryAdjustments(lastFirst(all), all, fixtures).fixtures).slice(-2), ["c2t1-c0t2:half1", "c2t1-c1t2:half2"]);
   // Champs jouait déjà une demie contre l'une des équipes 2 : elle garde sa place, seule l'autre est nouvelle.
   for (const [sizes, known] of [[[2, 1, 1], "c2t1-c0t2"], [[1, 2, 1], "c2t1-c1t2"]]) {
-    const before = propose(sizes);
+    const before = propose(sizes).map((fixture) => (fixture.id === known ? { ...fixture, mode: "half1" } : fixture));
     const moved = lastFirst(before);
     const { fixtures: kept } = carryAdjustments(moved, before, fixtures);
     assert.equal(ids(kept).at(-1), known === "c2t1-c0t2" ? "c2t1-c1t2" : "c2t1-c0t2", String(sizes));
@@ -218,7 +219,8 @@ test("carryAdjustments : malgré un ordre choisi, une mi-temps qui vient d'être
 test("carryAdjustments : une mi-temps remontée à la main garde sa place", () => {
   let adjusted = fixtures;
   for (let step = 0; step < 6; step += 1) adjusted = moveFixture(adjusted, "c2t1-c0t2", -1);
-  const { fixtures: kept } = carryAdjustments(adjusted, fixtures, propose([2, 2, 1], true));
+  const after = propose([2, 2, 1], true).map((fixture) => ({ ...fixture, mode: fixtures.find(({ id }) => id === fixture.id)?.mode ?? "full" }));
+  const { fixtures: kept } = carryAdjustments(adjusted, fixtures, after);
   const added = ["c0t1-c0t2", "c1t1-c1t2"];
   assert.deepEqual(modes(kept.filter(({ id }) => !added.includes(id))).slice(0, 2), ["c2t1-c0t2:half1", "c2t1-c1t2:half2"]);
 });
@@ -275,7 +277,7 @@ test("removeClubFrom : club 2 retiré de trois, les ajustements du club 3 le sui
   const after = generateFixtures(buildTeams([{ ...clubs[0] }, { ...clubs[2], teams: 2 }]), { sameClub: false });
   const adjusted = setFixtureChoice(setFixtureChoice(before, "c0t1-c2t2", "off"), "c0t2-c2t1", "half");
   const { fixtures: kept, lost } = carryAdjustments(removeClubFrom(adjusted, 1), removeClubFrom(before, 1), after, { reordered: false });
-  assert.deepEqual(modes(kept).sort(), ["c0t1-c1t1:full", "c0t1-c1t2:off", "c0t2-c1t1:half1", "c0t2-c1t2:full"]);
+  assert.deepEqual(modes(kept).sort(), ["c0t1-c0t2:full", "c0t1-c1t1:full", "c0t1-c1t2:off", "c0t2-c1t1:half1", "c0t2-c1t2:full", "c1t1-c1t2:full"]);
   assert.equal(lost, false);
 });
 
